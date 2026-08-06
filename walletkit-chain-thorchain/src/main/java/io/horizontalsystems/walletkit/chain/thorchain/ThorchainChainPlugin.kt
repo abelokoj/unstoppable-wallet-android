@@ -20,11 +20,17 @@ import io.horizontalsystems.walletkit.entities.Wallet
 import io.horizontalsystems.walletkit.modules.address.AddressHandlerThorchain
 import io.horizontalsystems.walletkit.modules.address.IAddressHandler
 import io.horizontalsystems.walletkit.modules.blockchainsettings.BlockchainSettingsModule
+import io.horizontalsystems.walletkit.modules.multiswap.providers.IMultiSwapProvider
+import io.horizontalsystems.walletkit.modules.multiswap.providers.ThorChainProvider
 import io.horizontalsystems.walletkit.modules.multiswap.sendtransaction.AbstractSendTransactionService
 import io.horizontalsystems.walletkit.modules.multiswap.sendtransaction.SendTransactionServiceThorchain
 import io.horizontalsystems.walletkit.modules.nav3.HSPage
 import io.horizontalsystems.walletkit.modules.send.address.EnterAddressValidator
+import androidx.lifecycle.viewmodel.compose.viewModel
 import io.horizontalsystems.walletkit.modules.send.address.ThorchainAddressValidator
+import io.horizontalsystems.walletkit.modules.send.thorchain.SendThorchainModule
+import io.horizontalsystems.walletkit.modules.send.thorchain.SendThorchainScreen
+import io.horizontalsystems.walletkit.modules.send.thorchain.SendThorchainViewModel
 import io.horizontalsystems.walletkit.modules.thorchainnetwork.ThorchainNetworkPage
 import io.horizontalsystems.walletkit.modules.transactions.TransactionSource
 import io.horizontalsystems.marketkit.models.BlockchainType
@@ -131,8 +137,26 @@ class ThorchainChainPlugin : ChainPlugin {
         return SendTransactionServiceThorchain(adapter, BlockchainType.Thorchain)
     }
 
+    override fun swapProviders(): List<IMultiSwapProvider> = listOf(ThorChainProvider)
+
     override fun addressHandlers(): List<IAddressHandler> =
         listOf(AddressHandlerThorchain(Network.Mainnet, BlockchainType.Thorchain))
 
     override fun addressValidator(token: Token): EnterAddressValidator = ThorchainAddressValidator(token)
+
+    @Composable
+    override fun SendScreen(args: ChainSendScreenArgs) {
+        val factory = SendThorchainModule.Factory(args.wallet, args.address, args.hideAddress, args.memo)
+        val sendThorchainViewModel = viewModel<SendThorchainViewModel>(factory = factory)
+        SendThorchainScreen(
+            args.title,
+            args.navigation,
+            sendThorchainViewModel,
+            args.amountInputModeViewModel,
+            args.sendEntryPointDestId,
+            args.amount,
+            args.memo,
+            riskyAddress = args.riskyAddress,
+        )
+    }
 }
