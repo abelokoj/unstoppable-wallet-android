@@ -2106,4 +2106,13 @@
     <string name="UnlistedPrice_Info_Footer">توکن‌های کاتالوگ همواره از خوراک بازار داخلی استفاده می‌کنند. مسیرهای مبتنی بر Tor به‌صورت ایمن متوقف می‌شوند و هرگز به اینترنت مستقیم بازنمی‌گردند، هر بار یک توکن را استعلام می‌گیرند و برای جلوگیری از قیمت‌های جعلی، استخرهای کم‌نقدینگی را نادیده می‌گیرند.</string>
     <string name="CoinInfo_EstimatedPrice">قیمت تخمینی</string>
     <string name="CoinInfo_PriceDisplayRoute">مسیر نمایش قیمت</string>
+    <string name="Privacy_ApprovalScan">اسکن لغو دسترسی</string>
+    <string name="Privacy_ApprovalScan_Description">انتخاب کنید اسکن‌های لغو دسترسی به‌طور پیش‌فرض از Tor در صورت نیاز استفاده کنند یا از تنظیم Tor کیف پول پیروی کنند.</string>
+    <string name="ApprovalAccess_Section_TorTransport">انتقال حریم خصوصی اسکن</string>
+    <string name="ApprovalAccess_TorMode_OnDemand">Tor در صورت نیاز (پیش‌فرض)</string>
+    <string name="ApprovalAccess_TorMode_OnDemand_Description">برای پنهان کردن IP و درخواست‌های DNS شما، Tor داخلی را به‌طور خودکار برای اسکن‌های لغو دسترسی راه‌اندازی می‌کند، بدون آنکه سایر ترافیک کیف پول را از Tor عبور دهد.</string>
+    <string name="ApprovalAccess_TorMode_FollowWallet">HTTPS مستقیم (Tor در صورت فعال بودن)</string>
+    <string name="ApprovalAccess_TorMode_FollowWallet_Description">هنگام خاموش بودن اتصال Tor از HTTPS مستقیم استفاده می‌کند و با روشن شدن اتصال Tor، اسکن‌ها را از طریق Tor مسیریابی می‌کند.</string>
+    <string name="ApprovalAccess_TorStatus_Label">انتقال Tor اسکن</string>
+    <string name="ApprovalAccess_TorPrivacyNote">هنگام استفاده از Tor برای لغو دسترسی، درخواست‌های RPC و تاریخچه با تفکیک DNS از راه دور از طریق Tor تونل می‌شوند و در صورت در دسترس نبودن Tor به‌صورت ایمن متوقف می‌شوند. تغییر به HTTPS مستقیم باعث می‌شود تا زمانی که اتصال Tor خاموش است، نشانی IP شما برای RPC انتخاب‌شده و کاوشگر تاریخچه قابل مشاهده باشد.</string>
 </resources>

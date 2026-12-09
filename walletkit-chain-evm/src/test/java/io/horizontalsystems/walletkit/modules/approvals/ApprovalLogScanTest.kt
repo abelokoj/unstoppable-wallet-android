@@ -109,4 +109,36 @@ class ApprovalLogScanTest {
             assertEquals(head, scan.scannedHead)
         }
     }
+
+    @Test fun `range hints jump directly to provider limit and unsupported errors fail immediately`() = runBlocking {
+        assertEquals(25L, parseLogRangeHint("exceed maximum block range 25"))
+        assertEquals(10_000L, parseLogRangeHint("Query range should not exceed 10000 blocks"))
+        assertEquals(5_000L, parseLogRangeHint("up to 5000 blocks"))
+        assertNull(parseLogRangeHint("internal error"))
+
+        assertTrue(isUnfilteredLogUnsupported(-32701, "anything"))
+        assertTrue(isUnfilteredLogUnsupported(-32000, "Please specify an address in your request"))
+        assertFalse(isUnfilteredLogUnsupported(-32602, "exceed maximum block range 25"))
+
+        val scan = ApprovalLogScan()
+        var attempts = 0
+        scan.scan(10_000_000L, { from, to ->
+            attempts++
+            if (to - from + 1 > 5000L) throw ApprovalLogRangeError(suggestedChunkSize = 5000L)
+        }) {}
+        // 1 initial refusal + 1 single-block probe + 12 accepted 5000-block ranges = 14 (instead of ~25 bisections)
+        assertEquals(14, attempts)
+
+        val unsupportedScan = ApprovalLogScan()
+        var unsupportedAttempts = 0
+        try {
+            unsupportedScan.scan(1000L, { _, _ ->
+                unsupportedAttempts++
+                throw ApprovalLogUnsupportedError()
+            }) {}
+            fail("Expected unsupported error")
+        } catch (_: ApprovalLogUnsupportedError) {
+            assertEquals(1, unsupportedAttempts)
+        }
+    }
 }

@@ -36,6 +36,7 @@ import io.horizontalsystems.walletkit.modules.settings.appearance.AppFont
 import io.horizontalsystems.walletkit.modules.settings.appearance.AppFontSize
 import io.horizontalsystems.walletkit.core.managers.unlistedprice.UnlistedPriceTorMode
 import io.horizontalsystems.walletkit.core.managers.unlistedprice.UnlistedTokenPriceRoute
+import io.horizontalsystems.walletkit.modules.approvals.ApprovalScanTorMode
 import io.horizontalsystems.walletkit.modules.settings.appearance.PriceChangeInterval
 import io.horizontalsystems.walletkit.modules.settings.privacy.tor.TorStatus
 import io.horizontalsystems.walletkit.modules.settings.security.autolock.AutoLockInterval
@@ -158,6 +159,8 @@ interface ILocalStorage {
     val unlistedTokenPriceRouteFlow: StateFlow<UnlistedTokenPriceRoute>
     var unlistedPriceTorMode: UnlistedPriceTorMode
     val unlistedPriceTorModeFlow: StateFlow<UnlistedPriceTorMode>
+    var approvalScanTorMode: ApprovalScanTorMode
+    val approvalScanTorModeFlow: StateFlow<ApprovalScanTorMode>
     var donateUsLastShownDate: Long?
     var lastMigrationVersion: Int?
 

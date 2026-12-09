@@ -2123,4 +2123,13 @@
     <string name="UnlistedPrice_Info_Footer">Katalog-Token nutzen immer weiterhin den integrierten Markt-Feed. Tor-gestützte Routen schlagen sicher fehl und wechseln niemals auf das direkte Clearnet, fragen jeweils nur ein Token ab und ignorieren Pools mit geringer Liquidität zum Schutz vor manipulierten Preisen.</string>
     <string name="CoinInfo_EstimatedPrice">Geschätzter Preis</string>
     <string name="CoinInfo_PriceDisplayRoute">Preis-Anzeigeroute</string>
+    <string name="Privacy_ApprovalScan">Scans für Zugriff widerrufen</string>
+    <string name="Privacy_ApprovalScan_Description">Wähle, ob Scans für Zugriff widerrufen standardmäßig Tor bei Bedarf verwenden oder der Tor-Einstellung der Wallet folgen.</string>
+    <string name="ApprovalAccess_Section_TorTransport">Datenschutz-Transport für Scans</string>
+    <string name="ApprovalAccess_TorMode_OnDemand">Tor bei Bedarf (Standard)</string>
+    <string name="ApprovalAccess_TorMode_OnDemand_Description">Startet das integrierte Tor automatisch für Scans zum Widerrufen von Zugriffen, um deine IP-Adresse und DNS-Abfragen zu verbergen, ohne anderen Wallet-Datenverkehr über Tor zu leiten.</string>
+    <string name="ApprovalAccess_TorMode_FollowWallet">Direktes HTTPS (Tor wenn aktiviert)</string>
+    <string name="ApprovalAccess_TorMode_FollowWallet_Description">Verwendet direktes HTTPS, wenn die Tor-Verbindung deaktiviert ist, und leitet Scans über Tor, wenn die Tor-Verbindung eingeschaltet ist.</string>
+    <string name="ApprovalAccess_TorStatus_Label">Tor-Scan-Transport</string>
+    <string name="ApprovalAccess_TorPrivacyNote">Wenn Tor für Zugriff widerrufen verwendet wird, laufen RPC- und Verlaufsanfragen mit Remote-DNS-Auflösung durch Tor und schlagen sicher fehl, falls Tor nicht verfügbar ist. Ein Wechsel zu direktem HTTPS legt deine IP-Adresse gegenüber dem ausgewählten RPC und Verlaufs-Explorer offen, solange die Tor-Verbindung deaktiviert ist.</string>
 </resources>

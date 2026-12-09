@@ -29,6 +29,7 @@ import io.horizontalsystems.walletkit.modules.settings.appearance.AppFont
 import io.horizontalsystems.walletkit.modules.settings.appearance.AppFontSize
 import io.horizontalsystems.walletkit.core.managers.unlistedprice.UnlistedPriceTorMode
 import io.horizontalsystems.walletkit.core.managers.unlistedprice.UnlistedTokenPriceRoute
+import io.horizontalsystems.walletkit.modules.approvals.ApprovalScanTorMode
 import io.horizontalsystems.walletkit.modules.settings.appearance.PriceChangeInterval
 import io.horizontalsystems.walletkit.modules.settings.security.autolock.AutoLockInterval
 import io.horizontalsystems.walletkit.modules.theme.ThemeType
@@ -107,6 +108,7 @@ class LocalStorageManager(
     private val PRICE_CHANGE_INTERVAL = "price_change_interval"
     private val UNLISTED_TOKEN_PRICE_ROUTE = "unlisted_token_price_route"
     private val UNLISTED_PRICE_TOR_MODE = "unlisted_price_tor_mode"
+    private val APPROVAL_SCAN_TOR_MODE = "approval_scan_tor_mode"
     private val UI_STATS_ENABLED = "ui_stats_enabled"
     private val LAST_MIGRATION_VERSION = "last_migration_version"
     private val ENABLED_PAID_ACTIONS = "enabled_paid_actions"
@@ -788,6 +790,15 @@ class LocalStorageManager(
         }
 
     override val unlistedPriceTorModeFlow = MutableStateFlow(unlistedPriceTorMode)
+
+    override var approvalScanTorMode: ApprovalScanTorMode
+        get() = ApprovalScanTorMode.fromRaw(preferences.getString(APPROVAL_SCAN_TOR_MODE, null))
+        set(value) {
+            preferences.edit().putString(APPROVAL_SCAN_TOR_MODE, value.raw).apply()
+            approvalScanTorModeFlow.update { value }
+        }
+
+    override val approvalScanTorModeFlow = MutableStateFlow(approvalScanTorMode)
 
     override var uiStatsEnabled: Boolean?
         get() = when {

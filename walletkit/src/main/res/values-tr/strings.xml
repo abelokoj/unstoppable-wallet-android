@@ -2119,4 +2119,13 @@
     <string name="UnlistedPrice_Info_Footer">Katalog tokenları her zaman yerleşik piyasa akışını kullanmaya devam eder. Tor destekli rotalar güvenli biçimde durur ve asla doğrudan açık ağa dönmez, her seferinde tek token sorgular ve sahte fiyatlara karşı düşük likiditeli havuzları yok sayar.</string>
     <string name="CoinInfo_EstimatedPrice">Tahmini Fiyat</string>
     <string name="CoinInfo_PriceDisplayRoute">Fiyat Görüntüleme Rotası</string>
+    <string name="Privacy_ApprovalScan">Erişimi iptal et taraması</string>
+    <string name="Privacy_ApprovalScan_Description">Erişimi iptal et taramalarının varsayılan olarak isteğe bağlı Tor mu kullanacağını yoksa cüzdanın Tor ayarını mı izleyeceğini seçin.</string>
+    <string name="ApprovalAccess_Section_TorTransport">Tarama Gizlilik Aktarımı</string>
+    <string name="ApprovalAccess_TorMode_OnDemand">İsteğe bağlı Tor (Varsayılan)</string>
+    <string name="ApprovalAccess_TorMode_OnDemand_Description">Diğer cüzdan trafiğini Tor üzerinden yönlendirmeden IP adresinizi ve DNS sorgularınızı gizlemek için Erişimi iptal et taramalarında yerleşik Tor\'u otomatik olarak başlatır.</string>
+    <string name="ApprovalAccess_TorMode_FollowWallet">Doğrudan HTTPS (Etkinse Tor)</string>
+    <string name="ApprovalAccess_TorMode_FollowWallet_Description">Tor bağlantısı kapalıyken doğrudan HTTPS kullanır; Tor bağlantısı açıldığında taramaları Tor üzerinden yönlendirir.</string>
+    <string name="ApprovalAccess_TorStatus_Label">Tor Tarama Aktarımı</string>
+    <string name="ApprovalAccess_TorPrivacyNote">Erişimi iptal et için Tor kullanıldığında, RPC ve geçmiş istekleri uzak DNS çözümlemesiyle Tor üzerinden tünellenir ve Tor kullanılamıyorsa güvenli biçimde durur. Doğrudan HTTPS\'ye geçmek, Tor bağlantısı kapalıyken IP adresinizi seçili RPC\'ye ve geçmiş gezginine görünür kılar.</string>
 </resources>

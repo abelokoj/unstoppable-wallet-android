@@ -2120,4 +2120,13 @@
     <string name="UnlistedPrice_Info_Footer">Les jetons du catalogue utilisent toujours le flux de marché intégré. Les itinéraires via Tor échouent en mode fermé sans jamais basculer vers le clearnet direct, interrogent un jeton à la fois et ignorent les pools à faible liquidité pour éviter les faux prix.</string>
     <string name="CoinInfo_EstimatedPrice">Prix estimé</string>
     <string name="CoinInfo_PriceDisplayRoute">Itinéraire d\'affichage des prix</string>
+    <string name="Privacy_ApprovalScan">Analyse de Révoquer l\'accès</string>
+    <string name="Privacy_ApprovalScan_Description">Choisissez si les analyses de Révoquer l\'accès utilisent Tor à la demande par défaut ou suivent le paramètre Tor du portefeuille.</string>
+    <string name="ApprovalAccess_Section_TorTransport">Transport privé des analyses</string>
+    <string name="ApprovalAccess_TorMode_OnDemand">Tor à la demande (Par défaut)</string>
+    <string name="ApprovalAccess_TorMode_OnDemand_Description">Démarre automatiquement le Tor intégré pour les analyses de Révoquer l\'accès afin de masquer votre adresse IP et vos requêtes DNS, sans acheminer le reste du trafic du portefeuille via Tor.</string>
+    <string name="ApprovalAccess_TorMode_FollowWallet">HTTPS direct (Tor si activé)</string>
+    <string name="ApprovalAccess_TorMode_FollowWallet_Description">Utilise HTTPS direct lorsque la connexion Tor est désactivée, et achemine les analyses via Tor lorsque la connexion Tor est activée.</string>
+    <string name="ApprovalAccess_TorStatus_Label">Transport Tor des analyses</string>
+    <string name="ApprovalAccess_TorPrivacyNote">Lorsque Tor est utilisé pour Révoquer l\'accès, les requêtes RPC et d\'historique transitent par Tor avec résolution DNS distante et échouent en mode fermé si Tor est indisponible. Passer en HTTPS direct expose votre adresse IP au RPC sélectionné et à l\'explorateur d\'historique tant que la connexion Tor est désactivée.</string>
 </resources>

@@ -2127,4 +2127,13 @@
     <string name="UnlistedPrice_Info_Footer">Токены из каталога всегда продолжают использовать встроенный рыночный фид. Маршруты через Tor работают по принципу fail-closed и никогда не переключаются на прямое соединение, запрашивают по одному токену за раз и игнорируют пулы с низкой ликвидностью для защиты от поддельных цен.</string>
     <string name="CoinInfo_EstimatedPrice">Ориентировочная цена</string>
     <string name="CoinInfo_PriceDisplayRoute">Маршрут отображения цены</string>
+    <string name="Privacy_ApprovalScan">Сканирование «Отозвать доступ»</string>
+    <string name="Privacy_ApprovalScan_Description">Выберите, должно ли сканирование «Отозвать доступ» по умолчанию использовать Tor по запросу или следовать настройке Tor кошелька.</string>
+    <string name="ApprovalAccess_Section_TorTransport">Приватный транспорт сканирования</string>
+    <string name="ApprovalAccess_TorMode_OnDemand">Tor по запросу (По умолчанию)</string>
+    <string name="ApprovalAccess_TorMode_OnDemand_Description">Автоматически запускает встроенный Tor для сканирования «Отозвать доступ», чтобы скрыть ваш IP и DNS-запросы, не направляя остальной трафик кошелька через Tor.</string>
+    <string name="ApprovalAccess_TorMode_FollowWallet">Прямой HTTPS (Tor при включении)</string>
+    <string name="ApprovalAccess_TorMode_FollowWallet_Description">Использует прямой HTTPS, когда подключение Tor выключено, и направляет сканирование через Tor, когда подключение Tor включено.</string>
+    <string name="ApprovalAccess_TorStatus_Label">Транспорт Tor для сканирования</string>
+    <string name="ApprovalAccess_TorPrivacyNote">Когда Tor используется для «Отозвать доступ», запросы RPC и истории туннелируются через Tor с удалённым разрешением DNS и работают по принципу fail-closed, если Tor недоступен. Переключение на прямой HTTPS раскрывает ваш IP-адрес выбранному RPC и обозревателю истории, пока подключение Tor выключено.</string>
 </resources>

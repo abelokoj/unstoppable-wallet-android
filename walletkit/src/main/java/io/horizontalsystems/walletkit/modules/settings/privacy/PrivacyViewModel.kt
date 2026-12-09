@@ -7,6 +7,7 @@ import io.horizontalsystems.walletkit.core.App
 import io.horizontalsystems.walletkit.core.ILocalStorage
 import io.horizontalsystems.walletkit.core.ViewModelUiState
 import io.horizontalsystems.walletkit.core.managers.unlistedprice.UnlistedTokenPriceRoute
+import io.horizontalsystems.walletkit.modules.approvals.ApprovalScanTorMode
 import io.horizontalsystems.walletkit.core.providers.IAppConfigProvider
 import io.horizontalsystems.walletkit.core.stats.StatsManager
 import kotlinx.coroutines.launch
@@ -19,6 +20,7 @@ class PrivacyViewModel(
 ) : ViewModelUiState<PrivacyUiState>() {
     private var uiStatsEnabled = statsManager.uiStatsEnabledFlow.value
     private var unlistedTokenPriceRoute = localStorage.unlistedTokenPriceRouteFlow.value
+    private var approvalScanTorMode = localStorage.approvalScanTorModeFlow.value
     private val currentYear: Int = Calendar.getInstance().get(Calendar.YEAR)
     val nymVpnLink by lazy { appConfig.nymVpnLink }
 
@@ -35,12 +37,19 @@ class PrivacyViewModel(
                 emitState()
             }
         }
+        viewModelScope.launch {
+            localStorage.approvalScanTorModeFlow.collect {
+                approvalScanTorMode = it
+                emitState()
+            }
+        }
     }
 
     override fun createState() = PrivacyUiState(
         uiStatsEnabled = uiStatsEnabled,
         currentYear = currentYear,
         unlistedTokenPriceRoute = unlistedTokenPriceRoute,
+        approvalScanTorMode = approvalScanTorMode,
     )
 
     fun toggleUiStats(enabled: Boolean) {
@@ -60,4 +69,5 @@ data class PrivacyUiState(
     val uiStatsEnabled: Boolean,
     val currentYear: Int,
     val unlistedTokenPriceRoute: UnlistedTokenPriceRoute,
+    val approvalScanTorMode: ApprovalScanTorMode,
 )

@@ -30,6 +30,8 @@ internal class ApprovalLogScan {
                 completed++
                 reductions = 0
                 onProgress(from)
+            } catch (unsupported: ApprovalLogUnsupportedError) {
+                throw unsupported
             } catch (error: ApprovalLogRangeError) {
                 if (from == to) throw error
                 // Disabled methods/rate limits also look like range errors on public BSC nodes.
@@ -38,10 +40,40 @@ internal class ApprovalLogScan {
                     singleBlockAccepted = true
                 }
                 if (++reductions > 63) throw error
-                chunkSize = maxOf(1, (to - from + 1) / 2)
+                val halved = maxOf(1L, (to - from + 1) / 2)
+                val hinted = error.suggestedChunkSize?.takeIf { it in 1L until (to - from + 1) }
+                chunkSize = if (hinted != null) minOf(halved, hinted) else halved
             }
         }
     }
 }
 
-internal open class ApprovalLogRangeError : Exception("The selected RPC could not complete the approval query")
+internal open class ApprovalLogRangeError(
+    val suggestedChunkSize: Long? = null,
+) : Exception("The selected RPC could not complete the approval query")
+
+internal class ApprovalLogUnsupportedError : Exception("The selected RPC does not support unfiltered approval log queries")
+
+internal fun parseLogRangeHint(errorMessage: String?): Long? {
+    if (errorMessage.isNullOrBlank()) return null
+    val patterns = listOf(
+        Regex("""max(?:imum)?\s+block\s+range\D*(\d+)""", RegexOption.IGNORE_CASE),
+        Regex("""range\s+(?:should\s+not\s+exceed|limit|exceeds?)\D*(\d+)""", RegexOption.IGNORE_CASE),
+        Regex("""up\s+to\s+(\d+)\s+blocks""", RegexOption.IGNORE_CASE),
+    )
+    for (pattern in patterns) {
+        val value = pattern.find(errorMessage)?.groupValues?.get(1)?.toLongOrNull()
+        if (value != null && value in 1L..10_000_000L) return value
+    }
+    return null
+}
+
+internal fun isUnfilteredLogUnsupported(errorCode: Int?, errorMessage: String?): Boolean {
+    if (errorCode == -32701) return true
+    if (errorMessage.isNullOrBlank()) return false
+    val lower = errorMessage.lowercase()
+    return lower.contains("specify an address") ||
+        lower.contains("method not allowed") ||
+        lower.contains("method not supported") ||
+        lower.contains("eth_getlogs is disabled")
+}

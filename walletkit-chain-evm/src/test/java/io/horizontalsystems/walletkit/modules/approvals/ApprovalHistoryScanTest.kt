@@ -66,4 +66,40 @@ class ApprovalHistoryScanTest {
         assertTrue(approvalHistoryUsesTor(true, true))
         assertThrows(ApprovalHistoryTorRequired::class.java) { approvalHistoryUsesTor(true, false) }
     }
+
+    @Test fun `parseApprovalHistory skips failed transactions and plain native transfers while keeping contract calls`() {
+        val json = JsonParser.parseString(
+            """
+            {
+              "status": "1",
+              "message": "OK",
+              "result": [
+                {"hash":"${tx(1, 100).hash}","blockNumber":"100","from":"$owner","to":"$other","input":"0x095ea7b30000","isError":"0","txreceipt_status":"1"},
+                {"hash":"${tx(2, 95).hash}","blockNumber":"95","from":"$owner","to":"$other","input":"0x","isError":"0","txreceipt_status":"1"},
+                {"hash":"${tx(3, 90).hash}","blockNumber":"90","from":"$owner","to":"$other","input":"0x095ea7b30000","isError":"1","txreceipt_status":"0"},
+                {"hash":"${tx(4, 85).hash}","blockNumber":"85","from":"$owner","to":"$other"}
+              ]
+            }
+            """.trimIndent(),
+        ).asJsonObject
+        val parsed = parseApprovalHistory(json, owner, 100, 50)
+        assertEquals(listOf(true, false, false, true), parsed.map { it.mayEmitApproval })
+    }
+
+    @Test fun `scanBatched skips non-approval transactions and batches contract calls cleanly`() = runBlocking {
+        val scan = ApprovalHistoryScan(pageSize = 5)
+        val rows = listOf(
+            ApprovalHistoryTransaction(tx(1, 100).hash, 100, mayEmitApproval = false),
+            ApprovalHistoryTransaction(tx(2, 95).hash, 95, mayEmitApproval = true),
+            ApprovalHistoryTransaction(tx(3, 90).hash, 90, mayEmitApproval = false),
+            ApprovalHistoryTransaction(tx(4, 85).hash, 85, mayEmitApproval = true),
+        )
+        val batches = mutableListOf<List<String>>()
+        scan.scanBatched(100, { _, _ -> rows }, batchSize = 2, readReceipts = { batch ->
+            batches += batch.map { it.hash }
+        }) {}
+        assertEquals(listOf(listOf(tx(2, 95).hash, tx(4, 85).hash)), batches)
+        assertTrue(scan.complete)
+        assertEquals(85L, scan.oldestBlock)
+    }
 }

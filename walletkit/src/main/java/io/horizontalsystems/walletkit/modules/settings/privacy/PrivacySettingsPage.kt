@@ -137,6 +137,23 @@ fun PrivacyScreen(
 
             VSpacer(12.dp)
             SectionUniversalLawrence {
+                CellPrimary(
+                    middle = {
+                        CellMiddleInfo(
+                            title = stringResource(R.string.Privacy_ApprovalScan).hs,
+                            subtitle = stringResource(uiState.approvalScanTorMode.titleRes).hs,
+                        )
+                    },
+                    right = { CellRightNavigation() },
+                    onClick = { navigation.slideFromRight(ApprovalScanPrivacyPage) },
+                )
+            }
+            InfoText(
+                text = stringResource(R.string.Privacy_ApprovalScan_Description),
+            )
+
+            VSpacer(12.dp)
+            SectionUniversalLawrence {
                 NymVpnBlock(
                     onClick = {
                         LinkHelper.openLinkInAppBrowser(context, viewModel.nymVpnLink)

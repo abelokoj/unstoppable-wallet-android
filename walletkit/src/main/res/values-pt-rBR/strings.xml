@@ -2123,4 +2123,13 @@
     <string name="UnlistedPrice_Info_Footer">Os tokens do catálogo sempre continuam usando o feed de mercado integrado. As rotas via Tor falham de modo fechado e nunca recorrem à rede direta, consultam um token por vez e ignoram pools com baixa liquidez para evitar preços falsos.</string>
     <string name="CoinInfo_EstimatedPrice">Preço estimado</string>
     <string name="CoinInfo_PriceDisplayRoute">Rota de exibição de preço</string>
+    <string name="Privacy_ApprovalScan">Verificações de Revogar acesso</string>
+    <string name="Privacy_ApprovalScan_Description">Escolha se as verificações de Revogar acesso usam Tor sob demanda por padrão ou seguem a configuração de Tor da carteira.</string>
+    <string name="ApprovalAccess_Section_TorTransport">Transporte privado para verificações</string>
+    <string name="ApprovalAccess_TorMode_OnDemand">Tor sob demanda (Padrão)</string>
+    <string name="ApprovalAccess_TorMode_OnDemand_Description">Inicia o Tor integrado automaticamente nas verificações de Revogar acesso para ocultar seu IP e consultas DNS, sem rotear o restante do tráfego da carteira pelo Tor.</string>
+    <string name="ApprovalAccess_TorMode_FollowWallet">HTTPS direto (Tor quando ativado)</string>
+    <string name="ApprovalAccess_TorMode_FollowWallet_Description">Usa HTTPS direto quando a conexão Tor está desativada e roteia as verificações pelo Tor quando a conexão Tor está ativada.</string>
+    <string name="ApprovalAccess_TorStatus_Label">Transporte Tor para verificações</string>
+    <string name="ApprovalAccess_TorPrivacyNote">Quando o Tor é usado em Revogar acesso, as solicitações de RPC e histórico passam pelo Tor com resolução de DNS remota e falham de modo fechado se o Tor estiver indisponível. Mudar para HTTPS direto expõe seu endereço IP ao RPC selecionado e ao explorador de histórico enquanto a conexão Tor estiver desativada.</string>
 </resources>
