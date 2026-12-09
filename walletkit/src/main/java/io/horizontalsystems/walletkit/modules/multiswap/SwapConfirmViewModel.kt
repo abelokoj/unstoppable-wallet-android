@@ -32,9 +32,11 @@ import io.horizontalsystems.walletkit.modules.multiswap.sendtransaction.Abstract
 import io.horizontalsystems.walletkit.modules.multiswap.sendtransaction.SendTransactionResult
 import io.horizontalsystems.walletkit.modules.multiswap.sendtransaction.SendTransactionServiceFactory
 import io.horizontalsystems.walletkit.modules.multiswap.sendtransaction.SendTransactionSettings
+import io.horizontalsystems.walletkit.modules.multiswap.sendtransaction.SlippageProbeResult
 import io.horizontalsystems.walletkit.modules.multiswap.ui.DataField
 import io.horizontalsystems.walletkit.modules.multiswap.ui.DataFieldDepositAddress
 import io.horizontalsystems.walletkit.modules.multiswap.ui.DataFieldDepositMemo
+import io.horizontalsystems.walletkit.modules.multiswap.ui.DataFieldSlippage
 import io.horizontalsystems.walletkit.modules.send.SendModule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -94,6 +96,12 @@ class SwapConfirmViewModel(
     private var fiatAmountIn: BigDecimal? = null
     private var recipient: Address? = initialRecipient
     private var slippage: BigDecimal? = null
+    private var autoSlippageEnabled: Boolean = App.localStorage.swapAutoSlippageEnabled
+    private var slippageProbeResult: SlippageProbeResult? = null
+    private var probingSlippage: Boolean = false
+    private var autoAdjustAttempts: Int = 0
+    private var probedQuoteKey: String? = null
+    private var slippageProbeJob: Job? = null
 
     private var fiatAmountOut: BigDecimal? = null
     private var fiatAmountOutMin: BigDecimal? = null
@@ -213,6 +221,8 @@ class SwapConfirmViewModel(
                     BackgroundManagerState.EnterBackground -> {
                         isInBackground = true
                         fetchFinalQuoteJob?.cancel()
+                        slippageProbeJob?.cancel()
+                        probingSlippage = false
                         timerService.stop()
                     }
                     BackgroundManagerState.EnterForeground -> {
@@ -242,6 +252,26 @@ class SwapConfirmViewModel(
         // send service's state describes whatever it was last fed, not this quote.
         val unpriced = finalQuote != null && finalQuote?.sendTransactionData == null
 
+        val baseCautions = when {
+            unpriced -> listOfNotNull(unpricedCaution)
+            probingSlippage -> emptyList()
+            maxAmount?.failed == true && sendTransactionState.cautions.isEmpty() -> listOf(
+                CautionViewItem(
+                    Translator.getString(R.string.EthereumTransaction_Error_CannotEstimate_Title),
+                    Translator.getString(R.string.EthereumTransaction_Error_CannotEstimate, tokenIn.coin.code),
+                    CautionViewItem.Type.Error
+                )
+            )
+            else -> sendTransactionState.cautions
+        }
+        val (enrichedCautions, suggestedSlippage) = SwapSlippageErrorAdvisor.enrichCautions(
+            cautions = baseCautions,
+            currentSlippage = slippage,
+            slippageEditable = slippage != null,
+            probeResult = slippageProbeResult,
+            autoSlippageEnabled = autoSlippageEnabled,
+        )
+
         return SwapConfirmUiState(
             initialLoading = initialLoading,
             loading = loading,
@@ -255,10 +285,8 @@ class SwapConfirmViewModel(
             fiatAmountOutMin = fiatAmountOutMin,
             currency = currency,
             networkFee = if (unpriced) null else sendTransactionState.networkFee,
-            cautions = if (unpriced) listOfNotNull(unpricedCaution) else if (maxAmount?.failed == true && sendTransactionState.cautions.isEmpty()) listOf(
-                CautionViewItem(Translator.getString(R.string.EthereumTransaction_Error_CannotEstimate_Title),
-                    Translator.getString(R.string.EthereumTransaction_Error_CannotEstimate, tokenIn.coin.code), CautionViewItem.Type.Error)
-            ) else sendTransactionState.cautions,
+            cautions = enrichedCautions,
+            suggestedSlippage = suggestedSlippage,
             // Frozen while sending: the committed deposit is re-estimated through the on-screen
             // service on chains without a fresh instance, and its interim not-sendable state
             // must not swap the button out from under the send running in its scope.
@@ -277,6 +305,7 @@ class SwapConfirmViewModel(
             recipient = recipient,
             recipientRequired = recipientRequired,
             slippage = slippage,
+            autoSlippageEnabled = autoSlippageEnabled,
             estimatedTime = estimatedTime,
             providerType = swapProvider.type,
             error = error
@@ -284,6 +313,7 @@ class SwapConfirmViewModel(
     }
 
     override fun onCleared() {
+        slippageProbeJob?.cancel()
         timerService.stop()
         fiatServiceIn.clear()
         fiatServiceOut.clear()
@@ -295,6 +325,9 @@ class SwapConfirmViewModel(
         if (isInBackground || sending) return
 
         if (!silent) {
+            autoAdjustAttempts = 0
+            probedQuoteKey = null
+            slippageProbeResult = null
             loading = true
             emitState()
         }
@@ -309,7 +342,7 @@ class SwapConfirmViewModel(
     }
 
     private fun updateTransactionState() {
-        loading = preparingQuote || sendTransactionState.loading
+        loading = preparingQuote || sendTransactionState.loading || probingSlippage
         if (!loading && !sending) {
             maxAmount?.let { maximum ->
                 val available = App.adapterManager.getAdapterForToken<IBalanceAdapter>(tokenIn)?.balanceData?.available
@@ -323,6 +356,27 @@ class SwapConfirmViewModel(
                 }
             }
         }
+        if (!preparingQuote && !sendTransactionState.loading && !probingSlippage && !sending && !sendTransactionState.sendable) {
+            val currentQuote = finalQuote
+            val sendData = currentQuote?.sendTransactionData
+            val currentSlippage = currentQuote?.slippage
+            val hasSlippageRevert = sendTransactionState.cautions.any { caution ->
+                caution.type == CautionViewItem.Type.Error &&
+                    SwapSlippageErrorAdvisor.isSlippageRevert(caution.text)
+            }
+            if (hasSlippageRevert && sendData != null && currentSlippage != null) {
+                val quoteKey = "${sendTransactionState.uuid}:${currentSlippage.stripTrailingZeros().toPlainString()}:${currentQuote.amountIn.stripTrailingZeros().toPlainString()}"
+                if (probedQuoteKey != quoteKey) {
+                    startSlippageProbe(
+                        quoteKey = quoteKey,
+                        sendData = sendData,
+                        currentSlippage = currentSlippage,
+                        expectedAmountOut = currentQuote.amountOut,
+                    )
+                    return
+                }
+            }
+        }
         initialLoading = initialLoading && loading
         val sendable = !loading && sendTransactionState.sendable && (maxAmount == null || maxAmount.ready)
         swapDefenseSystemService.setSendable(sendable)
@@ -330,10 +384,110 @@ class SwapConfirmViewModel(
         emitState()
     }
 
+    private fun startSlippageProbe(
+        quoteKey: String,
+        sendData: SendTransactionData,
+        currentSlippage: BigDecimal,
+        expectedAmountOut: BigDecimal,
+    ) {
+        probedQuoteKey = quoteKey
+        probingSlippage = true
+        loading = true
+        timerService.stop()
+        emitState()
+
+        slippageProbeJob?.cancel()
+        slippageProbeJob = viewModelScope.launch(Dispatchers.Default) {
+            val result = try {
+                sendTransactionService.probeRequiredSlippage(
+                    data = sendData,
+                    currentSlippage = currentSlippage,
+                    expectedAmountOut = expectedAmountOut,
+                    outputDecimals = tokenOut.decimals,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                SlippageProbeResult.UnsupportedOrUnavailable
+            }
+
+            ensureActive()
+
+            withContext(Dispatchers.Main) {
+                if (sending || isInBackground || probedQuoteKey != quoteKey) return@withContext
+                probingSlippage = false
+
+                when (result) {
+                    is SlippageProbeResult.Detected -> {
+                        if (autoSlippageEnabled &&
+                            result.recommendedPercent <= SwapSlippageErrorAdvisor.AUTO_SLIPPAGE_MAX &&
+                            autoAdjustAttempts < MAX_AUTO_SLIPPAGE_ATTEMPTS &&
+                            result.recommendedPercent > currentSlippage
+                        ) {
+                            autoAdjustAttempts++
+                            slippage = result.recommendedPercent
+                            slippageProbeResult = null
+                            fetchFinalQuote()
+                            return@withContext
+                        }
+                        slippageProbeResult = result
+                    }
+
+                    is SlippageProbeResult.ExceedsMaxSlippage -> {
+                        slippageProbeResult = result
+                    }
+
+                    SlippageProbeResult.UnsupportedOrUnavailable -> {
+                        if (autoSlippageEnabled && autoAdjustAttempts < MAX_AUTO_SLIPPAGE_ATTEMPTS) {
+                            val nextStep = SwapSlippageErrorAdvisor.suggestSlippage(currentSlippage)
+                                ?.takeIf { it <= SwapSlippageErrorAdvisor.AUTO_SLIPPAGE_MAX }
+                            if (nextStep != null) {
+                                autoAdjustAttempts++
+                                slippage = nextStep
+                                slippageProbeResult = null
+                                fetchFinalQuote()
+                                return@withContext
+                            }
+                        }
+                        slippageProbeResult = result
+                    }
+                }
+
+                updateTransactionState()
+            }
+        }
+    }
+
+    private fun buildQuoteFields(finalQuote: SwapFinalQuote): List<DataField> {
+        val baseFields = finalQuote.fields
+        val slippageValue = finalQuote.slippage
+        val adjustedFields = if (autoSlippageEnabled && slippageValue != null) {
+            var replaced = false
+            val mapped = baseFields.map { field ->
+                if (field is DataFieldSlippage) {
+                    replaced = true
+                    field.copy(slippage = slippageValue, autoMode = true)
+                } else {
+                    field
+                }
+            }
+            if (replaced) mapped else mapped + DataFieldSlippage(slippageValue, autoMode = true)
+        } else {
+            baseFields
+        }
+        return adjustedFields + listOfNotNull(
+            finalQuote.depositAddress?.let { DataFieldDepositAddress(it) },
+            finalQuote.depositMemo?.let { DataFieldDepositMemo(it) },
+        )
+    }
+
     private fun fetchFinalQuote() {
         if (sending) return
 
         fetchFinalQuoteJob?.cancel()
+        slippageProbeJob?.cancel()
+        probingSlippage = false
+        slippageProbeResult = null
         preparingQuote = true
         loading = true
         maxAmount?.invalidate()
@@ -378,10 +532,7 @@ class SwapConfirmViewModel(
                 // transaction actually pays; when it is known at this point it must be on screen
                 // next to the recipient so a compromised or spoofed provider response cannot
                 // redirect funds unseen. Transfer providers name it only with the order.
-                quoteFields = finalQuote.fields + listOfNotNull(
-                    finalQuote.depositAddress?.let { DataFieldDepositAddress(it) },
-                    finalQuote.depositMemo?.let { DataFieldDepositMemo(it) },
-                )
+                quoteFields = buildQuoteFields(finalQuote)
                 emitState()
 
                 fiatServiceOut.setAmount(amountOut)
@@ -632,15 +783,33 @@ class SwapConfirmViewModel(
         if (recipient == null && recipientRequired) return
 
         this.recipient = recipient
+        autoAdjustAttempts = 0
+        probedQuoteKey = null
+        slippageProbeResult = null
 
         refresh()
     }
 
     fun setSlippage(slippage: BigDecimal) {
-        if (sending) return
-        if (slippage == this.slippage) return
+        setSlippageSettings(slippage = slippage, autoEnabled = false)
+    }
 
-        this.slippage = slippage
+    fun setSlippageSettings(slippage: BigDecimal, autoEnabled: Boolean) {
+        if (sending) return
+        val targetSlippage = if (autoEnabled) IMultiSwapProvider.DEFAULT_SLIPPAGE else slippage
+        if (autoEnabled == this.autoSlippageEnabled &&
+            this.slippage?.compareTo(targetSlippage) == 0 &&
+            slippageProbeResult == null
+        ) {
+            return
+        }
+
+        App.localStorage.swapAutoSlippageEnabled = autoEnabled
+        this.autoSlippageEnabled = autoEnabled
+        this.slippage = targetSlippage
+        autoAdjustAttempts = 0
+        probedQuoteKey = null
+        slippageProbeResult = null
 
         refresh()
     }
@@ -650,6 +819,8 @@ class SwapConfirmViewModel(
     }
 
     companion object {
+        private const val MAX_AUTO_SLIPPAGE_ATTEMPTS = 2
+
         fun init(
             quote: SwapProviderQuote,
             initialRecipient: Address? = null,
@@ -690,6 +861,7 @@ data class SwapConfirmUiState(
     val currency: Currency,
     val networkFee: SendModule.AmountData?,
     val cautions: List<CautionViewItem>,
+    val suggestedSlippage: BigDecimal? = null,
     val validQuote: Boolean,
     val priceImpact: BigDecimal?,
     val priceImpactLevel: PriceImpactLevel?,
@@ -704,6 +876,7 @@ data class SwapConfirmUiState(
     val recipient: Address?,
     val recipientRequired: Boolean,
     val slippage: BigDecimal?,
+    val autoSlippageEnabled: Boolean = true,
     val estimatedTime: Long?,
     val providerType: SwapProviderType,
     val error: Throwable?,

@@ -2126,4 +2126,13 @@
     <string name="ApprovalAccess_TorMode_FollowWallet_Description">在 Tor 连接关闭时使用直连 HTTPS，在 Tor 连接开启时通过 Tor 路由扫描请求。</string>
     <string name="ApprovalAccess_TorStatus_Label">Tor 扫描传输</string>
     <string name="ApprovalAccess_TorPrivacyNote">当“撤销访问权限”使用 Tor 时，RPC 和历史记录请求会通过 Tor 隧道传输并启用远程 DNS 解析，若 Tor 不可用则采用故障关闭机制。切换为直连 HTTPS 后，在 Tor 连接关闭期间，您的 IP 地址将暴露给所选 RPC 和历史记录浏览器。</string>
+    <string name="SwapError_SlippageTooLow_Title">滑点过低</string>
+    <string name="SwapError_SlippageTooLow_Suggested">此兑换的滑点容差可能过低，或该代币收取转账税。点击此处或打开滑点设置，尝试设为 %1$s。\n\n%2$s</string>
+    <string name="SwapError_SlippageTooLow_Max">即使在最大滑点设置下，此兑换仍因滑点或代币转账税而失败。\n\n%1$s</string>
+    <string name="SwapError_SlippageTooLow_AboveAutoCap">该代币大约需要 %1$s 滑点，已超过 %2$s 自动滑点上限。如需继续，请点击此处手动设置。\n\n%3$s</string>
+    <string name="SwapError_SlippageTooLow_Unswappable">即使在最大滑点下，此兑换仍在链上失败。该代币可能限制转账，或与此路由不兼容。\n\n%1$s</string>
+    <string name="Swap_SlippageAutoValue">自动 (%1$s)</string>
+    <string name="SwapSettings_AutoSlippage_Title">自动滑点</string>
+    <string name="SwapSettings_AutoSlippage_Description">从 1% 起，无需第三方 API，自动在链上检测含转账税或高波动代币所需的滑点（最高 13%）。</string>
+    <string name="SwapSettings_ManualSlippage_Header">手动滑点</string>
 </resources>

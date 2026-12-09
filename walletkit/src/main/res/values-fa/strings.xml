@@ -2115,4 +2115,13 @@
     <string name="ApprovalAccess_TorMode_FollowWallet_Description">هنگام خاموش بودن اتصال Tor از HTTPS مستقیم استفاده می‌کند و با روشن شدن اتصال Tor، اسکن‌ها را از طریق Tor مسیریابی می‌کند.</string>
     <string name="ApprovalAccess_TorStatus_Label">انتقال Tor اسکن</string>
     <string name="ApprovalAccess_TorPrivacyNote">هنگام استفاده از Tor برای لغو دسترسی، درخواست‌های RPC و تاریخچه با تفکیک DNS از راه دور از طریق Tor تونل می‌شوند و در صورت در دسترس نبودن Tor به‌صورت ایمن متوقف می‌شوند. تغییر به HTTPS مستقیم باعث می‌شود تا زمانی که اتصال Tor خاموش است، نشانی IP شما برای RPC انتخاب‌شده و کاوشگر تاریخچه قابل مشاهده باشد.</string>
+    <string name="SwapError_SlippageTooLow_Title">اسلیپیج خیلی کم است</string>
+    <string name="SwapError_SlippageTooLow_Suggested">ممکن است میزان تحمل اسلیپیج برای این سوآپ خیلی کم باشد یا توکن کارمزد انتقال دریافت کند. اینجا ضربه بزنید یا تنظیمات اسلیپیج را باز کنید و %1$s را امتحان کنید.\n\n%2$s</string>
+    <string name="SwapError_SlippageTooLow_Max">این سوآپ حتی با حداکثر تنظیم اسلیپیج نیز به دلیل اسلیپیج یا کارمزد انتقال توکن ناموفق بود.\n\n%1$s</string>
+    <string name="SwapError_SlippageTooLow_AboveAutoCap">این توکن به حدود %1$s اسلیپیج نیاز دارد که از سقف %2$s اسلیپیج خودکار بیشتر است. در صورت تمایل به ادامه، اینجا ضربه بزنید تا آن را به‌صورت دستی تنظیم کنید.\n\n%3$s</string>
+    <string name="SwapError_SlippageTooLow_Unswappable">حتی با حداکثر اسلیپیج نیز این سوآپ روی شبکه ناموفق بود. ممکن است این توکن انتقال را محدود کرده باشد یا با این مسیر سازگار نباشد.\n\n%1$s</string>
+    <string name="Swap_SlippageAutoValue">خودکار (%1$s)</string>
+    <string name="SwapSettings_AutoSlippage_Title">اسلیپیج خودکار</string>
+    <string name="SwapSettings_AutoSlippage_Description">از 1% شروع می‌شود و بدون استفاده از APIهای شخص ثالث، اسلیپیج لازم را به‌صورت خودکار روی شبکه (تا سقف 13%) برای توکن‌های دارای کارمزد انتقال یا پرنوسان تشخیص می‌دهد.</string>
+    <string name="SwapSettings_ManualSlippage_Header">اسلیپیج دستی</string>
 </resources>

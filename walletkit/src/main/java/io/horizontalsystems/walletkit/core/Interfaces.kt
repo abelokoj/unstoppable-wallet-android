@@ -161,6 +161,7 @@ interface ILocalStorage {
     val unlistedPriceTorModeFlow: StateFlow<UnlistedPriceTorMode>
     var approvalScanTorMode: ApprovalScanTorMode
     val approvalScanTorModeFlow: StateFlow<ApprovalScanTorMode>
+    var swapAutoSlippageEnabled: Boolean
     var donateUsLastShownDate: Long?
     var lastMigrationVersion: Int?
 

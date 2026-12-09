@@ -235,7 +235,7 @@ private fun DiscoveredTokenCell(
             middle = {
                 CellMiddleInfo(
                     title = item.token.coin.code.hs,
-                    subtitle = "${item.token.coin.name} · ${item.token.blockchain.name}".hs,
+                    subtitle = "${item.token.coin.name} | ${item.token.blockchain.name}".hs,
                 )
             },
             right = {

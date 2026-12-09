@@ -2136,4 +2136,13 @@
     <string name="ApprovalAccess_TorMode_FollowWallet_Description">Использует прямой HTTPS, когда подключение Tor выключено, и направляет сканирование через Tor, когда подключение Tor включено.</string>
     <string name="ApprovalAccess_TorStatus_Label">Транспорт Tor для сканирования</string>
     <string name="ApprovalAccess_TorPrivacyNote">Когда Tor используется для «Отозвать доступ», запросы RPC и истории туннелируются через Tor с удалённым разрешением DNS и работают по принципу fail-closed, если Tor недоступен. Переключение на прямой HTTPS раскрывает ваш IP-адрес выбранному RPC и обозревателю истории, пока подключение Tor выключено.</string>
+    <string name="SwapError_SlippageTooLow_Title">Слишком низкое проскальзывание</string>
+    <string name="SwapError_SlippageTooLow_Suggested">Допустимое проскальзывание может быть слишком низким для этого обмена, либо токен взимает комиссию за перевод. Нажмите здесь или откройте настройки проскальзывания и попробуйте %1$s.\n\n%2$s</string>
+    <string name="SwapError_SlippageTooLow_Max">Этот обмен не удался из-за проскальзывания или комиссии за перевод токена даже при максимальном значении проскальзывания.\n\n%1$s</string>
+    <string name="SwapError_SlippageTooLow_AboveAutoCap">Этому токену требуется около %1$s проскальзывания, что превышает лимит авто-проскальзывания %2$s. Нажмите здесь, чтобы задать значение вручную, если хотите продолжить.\n\n%3$s</string>
+    <string name="SwapError_SlippageTooLow_Unswappable">Даже при максимальном проскальзывании этот обмен не удался в сети. Возможно, токен ограничивает переводы или несовместим с этим маршрутом.\n\n%1$s</string>
+    <string name="Swap_SlippageAutoValue">Авто (%1$s)</string>
+    <string name="SwapSettings_AutoSlippage_Title">Авто-проскальзывание</string>
+    <string name="SwapSettings_AutoSlippage_Description">Начинается с 1% и автоматически определяет нужное проскальзывание в сети (до 13%) для токенов с комиссией за перевод или высокой волатильностью без использования сторонних API.</string>
+    <string name="SwapSettings_ManualSlippage_Header">Ручное проскальзывание</string>
 </resources>
