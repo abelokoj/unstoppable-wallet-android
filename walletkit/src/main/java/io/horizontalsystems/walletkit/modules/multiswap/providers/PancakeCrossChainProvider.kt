@@ -36,7 +36,7 @@ object PancakeCrossChainProvider : IMultiSwapProvider {
     override val icon = R.drawable.swap_provider_pancake
     override val type = SwapProviderType.DEX
     override val requireTerms = true
-    override val quoteTimeoutMillis = 30_000L
+    override val quoteTimeoutMillis = 45_000L
     override val riskLevel = RiskLevel.EXCELLENT
     private val gson = Gson()
     @Volatile private var routes: List<PancakeCrossChainApi.Route> = emptyList()
