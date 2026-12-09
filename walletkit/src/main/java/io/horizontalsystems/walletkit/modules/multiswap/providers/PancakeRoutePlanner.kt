@@ -44,10 +44,12 @@ internal object PancakeRoutePlanner {
     // The frontend permits this source-token set for its swap/bridge/swap strategy.
     private val originBridgeTokens = mapOf(
         1L to setOf("0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
-            "0xdac17f958d2ee523a2206206994597c13d831ec7", "0x152649ea73beab28c5b49b26eb48f7ead6d4c898"),
+            "0xdac17f958d2ee523a2206206994597c13d831ec7", "0x152649ea73beab28c5b49b26eb48f7ead6d4c898",
+            "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599"),
         56L to setOf("0x2170ed0880ac9a755fd29b2688956bd959f933f8", "0x55d398326f99059ff775485246999027b3197955",
             "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d"),
-        42161L to setOf("0xaf88d065e77c8cc2239327c5edb3a432268e5831", "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"),
+        42161L to setOf("0xaf88d065e77c8cc2239327c5edb3a432268e5831", "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
+            "0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9", "0x2f2a2543b76a4166549f7aab2e75bef0aefc5b0f"),
         8453L to setOf("0x4200000000000000000000000000000000000006", "0xfde4c96c8593536e31f229ea8f37b2ada2699bb2",
             "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"),
         324L to setOf("0x3355df6d4c9c3035724fd0e3914de96a5a83aaf4", "0x493257fd37edb34451f62edf8d2a0c418852ba4c",

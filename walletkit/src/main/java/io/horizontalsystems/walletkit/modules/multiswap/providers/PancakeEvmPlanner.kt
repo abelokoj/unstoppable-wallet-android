@@ -79,18 +79,31 @@ internal class PancakeEvmPlanner(
             bridgeQuote(origin, destination, bridgeInput, bridgeOutput, value, body).also {
                 it.validated(origin, destination, bridgeInput, bridgeOutput, value, now())
             }
-        val expectedBridge = bridge(expectedInput)
-        val protectedBridge = if (protectedInput == expectedInput) expectedBridge else bridge(protectedInput)
+        val (expectedBridge, protectedBridge) = if (protectedInput == expectedInput) {
+            bridge(expectedInput).let { it to it }
+        } else {
+            coroutineScope {
+                val expectedDeferred = async { bridge(expectedInput) }
+                val protectedDeferred = async { bridge(protectedInput) }
+                expectedDeferred.await() to protectedDeferred.await()
+            }
+        }
         fun amountOut(quote: PancakeBridgeQuote) = PancakeCrossChainTransaction.uint(quote.bridgeTransactionData!!.outputAmount)
-        val expectedDestination = selected.destinationProbe?.let {
-            leg(destination, bridgeOutput, output, amountOut(expectedBridge))
+        val expectedBridgeOut = amountOut(expectedBridge)
+        val protectedBridgeOut = amountOut(protectedBridge)
+        val (expectedDestination, protectedDestination) = if (selected.destinationProbe == null) {
+            null to null
+        } else if (expectedBridgeOut == protectedBridgeOut) {
+            leg(destination, bridgeOutput, output, expectedBridgeOut).let { it to it }
+        } else {
+            coroutineScope {
+                val expectedDeferred = async { leg(destination, bridgeOutput, output, expectedBridgeOut) }
+                val protectedDeferred = async { leg(destination, bridgeOutput, output, protectedBridgeOut) }
+                expectedDeferred.await() to protectedDeferred.await()
+            }
         }
-        val protectedDestination = expectedDestination?.let {
-            if (amountOut(expectedBridge) == amountOut(protectedBridge)) it
-            else leg(destination, bridgeOutput, output, amountOut(protectedBridge))
-        }
-        val expected = expectedDestination?.quote?.amountOut ?: amountOut(expectedBridge)
-        val minimum = protectedDestination?.minimum ?: amountOut(protectedBridge)
+        val expected = expectedDestination?.quote?.amountOut ?: expectedBridgeOut
+        val minimum = protectedDestination?.minimum ?: protectedBridgeOut
         require(minimum > BigInteger.ZERO && minimum <= expected) { "PancakeSwap quote changed while planning" }
         return Plan(protectedBridge, bridgeInput, bridgeOutput, protectedInput,
             selected.source, protectedDestination, bps, expected, minimum)

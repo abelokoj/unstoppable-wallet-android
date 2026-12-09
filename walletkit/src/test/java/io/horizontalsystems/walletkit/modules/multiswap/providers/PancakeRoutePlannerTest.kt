@@ -80,4 +80,24 @@ class PancakeRoutePlannerTest {
         assertEquals(50, PancakeRoutePlanner.slippageBps("1".toBigDecimal(), 2))
         assertThrows(IllegalArgumentException::class.java) { PancakeRoutePlanner.minimum(out, "-1".toBigDecimal(), 1) }
     }
+
+    @Test fun `dapp two-swap candidates include Arbitrum USDT and Ethereum or Arbitrum WBTC`() {
+        val arbUsdt = "0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9"
+        val arbWbtc = "0x2f2a2543b76a4166549f7aab2e75bef0aefc5b0f"
+        val ethWbtc = "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599"
+        val arbitrary = "0x1111111111111111111111111111111111111111"
+
+        val arbRoutes = listOf(
+            PancakeCrossChainApi.Route(42161, 1, arbUsdt, "0xdac17f958d2ee523a2206206994597c13d831ec7"),
+            PancakeCrossChainApi.Route(42161, 1, arbWbtc, ethWbtc),
+        )
+        val arbBoth = PancakeRoutePlanner.dappCandidates(arbRoutes, 42161, 1, arbitrary, arbitrary)
+        assertEquals(setOf(arbUsdt, arbWbtc), arbBoth.map { it.route.originToken }.toSet())
+        assertTrue(arbBoth.all { it.swapCount == 2 })
+
+        val ethRoutes = listOf(PancakeCrossChainApi.Route(1, 42161, ethWbtc, arbWbtc))
+        val ethBoth = PancakeRoutePlanner.dappCandidates(ethRoutes, 1, 42161, arbitrary, arbitrary)
+        assertEquals(ethWbtc, ethBoth.single().route.originToken)
+        assertEquals(2, ethBoth.single().swapCount)
+    }
 }
