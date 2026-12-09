@@ -2132,4 +2132,13 @@
     <string name="ApprovalAccess_TorMode_FollowWallet_Description">Verwendet direktes HTTPS, wenn die Tor-Verbindung deaktiviert ist, und leitet Scans über Tor, wenn die Tor-Verbindung eingeschaltet ist.</string>
     <string name="ApprovalAccess_TorStatus_Label">Tor-Scan-Transport</string>
     <string name="ApprovalAccess_TorPrivacyNote">Wenn Tor für Zugriff widerrufen verwendet wird, laufen RPC- und Verlaufsanfragen mit Remote-DNS-Auflösung durch Tor und schlagen sicher fehl, falls Tor nicht verfügbar ist. Ein Wechsel zu direktem HTTPS legt deine IP-Adresse gegenüber dem ausgewählten RPC und Verlaufs-Explorer offen, solange die Tor-Verbindung deaktiviert ist.</string>
+    <string name="SwapError_SlippageTooLow_Title">Slippage zu niedrig</string>
+    <string name="SwapError_SlippageTooLow_Suggested">Die Slippage-Toleranz ist für diesen Swap möglicherweise zu niedrig oder der Token erhebt eine Transfergebühr. Tippe hier oder öffne die Slippage-Einstellungen und versuche %1$s.\n\n%2$s</string>
+    <string name="SwapError_SlippageTooLow_Max">Dieser Swap ist selbst bei maximaler Slippage-Einstellung aufgrund von Slippage oder einer Token-Transfergebühr fehlgeschlagen.\n\n%1$s</string>
+    <string name="SwapError_SlippageTooLow_AboveAutoCap">Dieser Token benötigt etwa %1$s Slippage, was das Auto-Slippage-Limit von %2$s überschreitet. Tippe hier, um den Wert manuell festzulegen, falls du fortfahren möchtest.\n\n%3$s</string>
+    <string name="SwapError_SlippageTooLow_Unswappable">Selbst bei maximaler Slippage ist dieser Swap On-Chain fehlgeschlagen. Dieser Token schränkt möglicherweise Transfers ein oder ist mit dieser Route nicht kompatibel.\n\n%1$s</string>
+    <string name="Swap_SlippageAutoValue">Auto (%1$s)</string>
+    <string name="SwapSettings_AutoSlippage_Title">Auto-Slippage</string>
+    <string name="SwapSettings_AutoSlippage_Description">Startet bei 1% und erkennt die benötigte Slippage automatisch On-Chain (bis zu 13%) für Token mit Transfergebühr oder hoher Volatilität, ohne Drittanbieter-APIs zu verwenden.</string>
+    <string name="SwapSettings_ManualSlippage_Header">Manuelle Slippage</string>
 </resources>

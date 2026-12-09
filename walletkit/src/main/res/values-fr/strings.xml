@@ -2129,4 +2129,13 @@
     <string name="ApprovalAccess_TorMode_FollowWallet_Description">Utilise HTTPS direct lorsque la connexion Tor est désactivée, et achemine les analyses via Tor lorsque la connexion Tor est activée.</string>
     <string name="ApprovalAccess_TorStatus_Label">Transport Tor des analyses</string>
     <string name="ApprovalAccess_TorPrivacyNote">Lorsque Tor est utilisé pour Révoquer l\'accès, les requêtes RPC et d\'historique transitent par Tor avec résolution DNS distante et échouent en mode fermé si Tor est indisponible. Passer en HTTPS direct expose votre adresse IP au RPC sélectionné et à l\'explorateur d\'historique tant que la connexion Tor est désactivée.</string>
+    <string name="SwapError_SlippageTooLow_Title">Slippage trop faible</string>
+    <string name="SwapError_SlippageTooLow_Suggested">La tolérance de slippage est peut-être trop faible pour ce swap, ou le token applique des frais de transfert. Touchez ici ou ouvrez les paramètres de slippage et essayez %1$s.\n\n%2$s</string>
+    <string name="SwapError_SlippageTooLow_Max">Ce swap a échoué en raison du slippage ou de frais de transfert du token, même avec le paramètre de slippage maximal.\n\n%1$s</string>
+    <string name="SwapError_SlippageTooLow_AboveAutoCap">Ce token nécessite environ %1$s de slippage, ce qui dépasse la limite de %2$s du slippage automatique. Touchez ici pour le définir manuellement si vous souhaitez continuer.\n\n%3$s</string>
+    <string name="SwapError_SlippageTooLow_Unswappable">Même au slippage maximal, ce swap a échoué on-chain. Ce token restreint peut-être les transferts ou est incompatible avec cet itinéraire.\n\n%1$s</string>
+    <string name="Swap_SlippageAutoValue">Auto (%1$s)</string>
+    <string name="SwapSettings_AutoSlippage_Title">Slippage automatique</string>
+    <string name="SwapSettings_AutoSlippage_Description">Commence à 1% et détecte automatiquement on-chain le slippage nécessaire (jusqu\'à 13%) pour les tokens à frais de transfert ou volatils, sans utiliser d\'API tierces.</string>
+    <string name="SwapSettings_ManualSlippage_Header">Slippage manuel</string>
 </resources>

@@ -109,6 +109,7 @@ class LocalStorageManager(
     private val UNLISTED_TOKEN_PRICE_ROUTE = "unlisted_token_price_route"
     private val UNLISTED_PRICE_TOR_MODE = "unlisted_price_tor_mode"
     private val APPROVAL_SCAN_TOR_MODE = "approval_scan_tor_mode"
+    private val SWAP_AUTO_SLIPPAGE_ENABLED = "swap_auto_slippage_enabled"
     private val UI_STATS_ENABLED = "ui_stats_enabled"
     private val LAST_MIGRATION_VERSION = "last_migration_version"
     private val ENABLED_PAID_ACTIONS = "enabled_paid_actions"
@@ -799,6 +800,12 @@ class LocalStorageManager(
         }
 
     override val approvalScanTorModeFlow = MutableStateFlow(approvalScanTorMode)
+
+    override var swapAutoSlippageEnabled: Boolean
+        get() = preferences.getBoolean(SWAP_AUTO_SLIPPAGE_ENABLED, true)
+        set(value) {
+            preferences.edit().putBoolean(SWAP_AUTO_SLIPPAGE_ENABLED, value).apply()
+        }
 
     override var uiStatsEnabled: Boolean?
         get() = when {

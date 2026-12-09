@@ -2132,4 +2132,13 @@
     <string name="ApprovalAccess_TorMode_FollowWallet_Description">Usa HTTPS direto quando a conexão Tor está desativada e roteia as verificações pelo Tor quando a conexão Tor está ativada.</string>
     <string name="ApprovalAccess_TorStatus_Label">Transporte Tor para verificações</string>
     <string name="ApprovalAccess_TorPrivacyNote">Quando o Tor é usado em Revogar acesso, as solicitações de RPC e histórico passam pelo Tor com resolução de DNS remota e falham de modo fechado se o Tor estiver indisponível. Mudar para HTTPS direto expõe seu endereço IP ao RPC selecionado e ao explorador de histórico enquanto a conexão Tor estiver desativada.</string>
+    <string name="SwapError_SlippageTooLow_Title">Slippage muito baixo</string>
+    <string name="SwapError_SlippageTooLow_Suggested">A tolerância de slippage pode estar muito baixa para este swap ou o token cobra uma taxa de transferência. Toque aqui ou abra as configurações de slippage e tente %1$s.\n\n%2$s</string>
+    <string name="SwapError_SlippageTooLow_Max">Este swap falhou devido ao slippage ou a uma taxa de transferência do token, mesmo na configuração máxima de slippage.\n\n%1$s</string>
+    <string name="SwapError_SlippageTooLow_AboveAutoCap">Este token precisa de cerca de %1$s de slippage, o que excede o limite de %2$s do Slippage Automático. Toque aqui para definir manualmente se quiser continuar.\n\n%3$s</string>
+    <string name="SwapError_SlippageTooLow_Unswappable">Mesmo com o slippage máximo, este swap falhou on-chain. Este token pode restringir transferências ou ser incompatível com esta rota.\n\n%1$s</string>
+    <string name="Swap_SlippageAutoValue">Auto (%1$s)</string>
+    <string name="SwapSettings_AutoSlippage_Title">Slippage Automático</string>
+    <string name="SwapSettings_AutoSlippage_Description">Começa em 1% e detecta automaticamente on-chain o slippage necessário (até 13%) para tokens com taxa de transferência ou voláteis, sem usar APIs de terceiros.</string>
+    <string name="SwapSettings_ManualSlippage_Header">Slippage Manual</string>
 </resources>

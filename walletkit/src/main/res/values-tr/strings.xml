@@ -2128,4 +2128,13 @@
     <string name="ApprovalAccess_TorMode_FollowWallet_Description">Tor bağlantısı kapalıyken doğrudan HTTPS kullanır; Tor bağlantısı açıldığında taramaları Tor üzerinden yönlendirir.</string>
     <string name="ApprovalAccess_TorStatus_Label">Tor Tarama Aktarımı</string>
     <string name="ApprovalAccess_TorPrivacyNote">Erişimi iptal et için Tor kullanıldığında, RPC ve geçmiş istekleri uzak DNS çözümlemesiyle Tor üzerinden tünellenir ve Tor kullanılamıyorsa güvenli biçimde durur. Doğrudan HTTPS\'ye geçmek, Tor bağlantısı kapalıyken IP adresinizi seçili RPC\'ye ve geçmiş gezginine görünür kılar.</string>
+    <string name="SwapError_SlippageTooLow_Title">Kayma Toleransı Çok Düşük</string>
+    <string name="SwapError_SlippageTooLow_Suggested">Bu swap için kayma toleransı çok düşük olabilir veya token transfer ücreti alıyor olabilir. Buraya dokunun veya Kayma Ayarları\'nı açıp %1$s deneyin.\n\n%2$s</string>
+    <string name="SwapError_SlippageTooLow_Max">Bu swap, maksimum kayma ayarında bile kayma veya token transfer ücreti nedeniyle başarısız oldu.\n\n%1$s</string>
+    <string name="SwapError_SlippageTooLow_AboveAutoCap">Bu token yaklaşık %1$s kayma gerektiriyor ve bu değer %2$s Otomatik Kayma sınırını aşıyor. Devam etmek istiyorsanız manuel olarak ayarlamak için buraya dokunun.\n\n%3$s</string>
+    <string name="SwapError_SlippageTooLow_Unswappable">Maksimum kaymada bile bu swap zincir üzerinde başarısız oldu. Bu token transferleri kısıtlıyor veya bu rota ile uyumsuz olabilir.\n\n%1$s</string>
+    <string name="Swap_SlippageAutoValue">Otomatik (%1$s)</string>
+    <string name="SwapSettings_AutoSlippage_Title">Otomatik Kayma</string>
+    <string name="SwapSettings_AutoSlippage_Description">1% ile başlar ve üçüncü taraf API kullanmadan transfer ücretli veya oynak tokenler için gereken kaymayı zincir üzerinde otomatik olarak tespit eder (en fazla 13%).</string>
+    <string name="SwapSettings_ManualSlippage_Header">Manuel Kayma</string>
 </resources>

@@ -12,7 +12,10 @@ import io.horizontalsystems.walletkit.ui.compose.ComposeAppTheme
 import io.horizontalsystems.walletkit.uiv3.components.cell.hs
 import java.math.BigDecimal
 
-data class DataFieldSlippage(val slippage: BigDecimal) : DataField {
+data class DataFieldSlippage(
+    val slippage: BigDecimal,
+    val autoMode: Boolean = false,
+) : DataField {
     @Composable
     override fun GetContent(navigation: HSNavigation) {
         val color = if (slippage > BigDecimal(50)) {
@@ -25,10 +28,16 @@ data class DataFieldSlippage(val slippage: BigDecimal) : DataField {
 
         val infoTitle = stringResource(R.string.Swap_Slippage)
         val infoText = stringResource(R.string.Swap_SlippageDescription)
+        val formattedPercent = App.numberFormatter.format(slippage, 0, 2, suffix = "%")
+        val displayValue = if (autoMode) {
+            stringResource(R.string.Swap_SlippageAutoValue, formattedPercent)
+        } else {
+            formattedPercent
+        }
 
         QuoteInfoRow(
             title = stringResource(R.string.Swap_Slippage),
-            value = App.numberFormatter.format(slippage, 0, 2, suffix = "%").hs(color = color),
+            value = displayValue.hs(color = color),
             onInfoClick = {
                 navigation.slideFromBottom(
                     SwapInfoSheet(SwapInfoSheet.Input(infoTitle, infoText))
@@ -38,11 +47,11 @@ data class DataFieldSlippage(val slippage: BigDecimal) : DataField {
     }
 
     companion object {
-        fun getField(slippage: BigDecimal?) = if (
+        fun getField(slippage: BigDecimal?, autoMode: Boolean = false) = if (
             slippage != null &&
-            slippage != IMultiSwapProvider.DEFAULT_SLIPPAGE
+            (autoMode || slippage != IMultiSwapProvider.DEFAULT_SLIPPAGE)
         ) {
-            DataFieldSlippage(slippage)
+            DataFieldSlippage(slippage, autoMode)
         } else {
             null
         }

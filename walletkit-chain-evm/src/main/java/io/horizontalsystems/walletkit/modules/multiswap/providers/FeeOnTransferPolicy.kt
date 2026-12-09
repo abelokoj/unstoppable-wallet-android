@@ -51,9 +51,10 @@ enum class FeeOnTransferPolicy {
 
     companion object {
         /**
-         * Single switch for this fork. Change to [OFF] to restore stock behaviour, or to
-         * [ALWAYS] to also route native-coin-in buys through the fee-on-transfer functions.
+         * Single switch for this fork. Uses [ALWAYS] so both buys and sells of fee-on-transfer
+         * tokens enforce `amountOutMin` against the actual received balance delta and avoid
+         * invariant `K` reverts on multi-hop taxed pairs.
          */
-        val current: FeeOnTransferPolicy = AUTO
+        val current: FeeOnTransferPolicy = ALWAYS
     }
 }

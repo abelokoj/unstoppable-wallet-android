@@ -248,6 +248,24 @@ class SendTransactionServiceEvm(
         feeService.setTransactionData(requested)
     }
 
+    override suspend fun probeRequiredSlippage(
+        data: SendTransactionData,
+        currentSlippage: BigDecimal,
+        expectedAmountOut: BigDecimal?,
+        outputDecimals: Int,
+    ): SlippageProbeResult {
+        val evmData = data as? SendTransactionData.Evm
+            ?: return SlippageProbeResult.UnsupportedOrUnavailable
+        return EvmSlippageProbe.probe(
+            blockchainType = blockchainType,
+            fromAddress = evmKitWrapper.evmKit.receiveAddress.hex,
+            transactionData = evmData.transactionData,
+            currentSlippage = currentSlippage,
+            expectedAmountOut = expectedAmountOut,
+            outputDecimals = outputDecimals,
+        )
+    }
+
     override fun maxSendableAmount(): BigDecimal? {
         val prepared = transaction ?: return null
         val balance = evmKitWrapper.evmKit.accountState?.balance ?: return null

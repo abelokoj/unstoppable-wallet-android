@@ -2486,4 +2486,13 @@
     <string name="ApprovalAccess_TorMode_FollowWallet_Description">Uses direct HTTPS when Tor Connection is off, and routes scans through Tor when Tor Connection is switched on.</string>
     <string name="ApprovalAccess_TorStatus_Label">Tor Scan Transport</string>
     <string name="ApprovalAccess_TorPrivacyNote">When Tor is used for Revoke Access, RPC and history requests tunnel through Tor with remote DNS resolution and fail closed if Tor is unavailable. Switching to Direct HTTPS exposes your IP address to the selected RPC and history explorer while Tor Connection is off.</string>
+    <string name="SwapError_SlippageTooLow_Title">Slippage Too Low</string>
+    <string name="SwapError_SlippageTooLow_Suggested">Slippage tolerance may be too low for this swap, or the token charges a transfer fee. Tap here or open Slippage Settings and try %1$s.\n\n%2$s</string>
+    <string name="SwapError_SlippageTooLow_Max">This swap failed due to slippage or a token transfer fee, even at the maximum slippage setting.\n\n%1$s</string>
+    <string name="SwapError_SlippageTooLow_AboveAutoCap">This token needs about %1$s slippage, which exceeds the %2$s Auto Slippage limit. Tap here to set it manually if you want to proceed.\n\n%3$s</string>
+    <string name="SwapError_SlippageTooLow_Unswappable">Even at maximum slippage, this swap failed on-chain. This token may restrict transfers or be incompatible with this route.\n\n%1$s</string>
+    <string name="Swap_SlippageAutoValue">Auto (%1$s)</string>
+    <string name="SwapSettings_AutoSlippage_Title">Auto Slippage</string>
+    <string name="SwapSettings_AutoSlippage_Description">Starts at 1% and automatically detects the slippage needed on-chain (up to 13%) for fee-on-transfer or volatile tokens, without using third-party APIs.</string>
+    <string name="SwapSettings_ManualSlippage_Header">Manual Slippage</string>
 </resources>

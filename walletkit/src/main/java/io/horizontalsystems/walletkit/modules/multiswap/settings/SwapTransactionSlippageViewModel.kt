@@ -8,11 +8,28 @@ import io.horizontalsystems.walletkit.core.providers.Translator
 import io.horizontalsystems.walletkit.modules.multiswap.providers.IMultiSwapProvider
 import java.math.BigDecimal
 
-class SwapTransactionSlippageViewModel(
-    private val initialSlippage: BigDecimal
+class SwapTransactionSlippageViewModel internal constructor(
+    private val initialSlippage: BigDecimal,
+    private val initialAutoEnabled: Boolean,
+    private val strings: ValidationStrings,
+    private val emitToUi: Boolean = true,
 ) : ViewModelUiState<SwapTransactionSlippageUiState>() {
 
+    constructor(
+        initialSlippage: BigDecimal,
+        initialAutoEnabled: Boolean = true,
+    ) : this(initialSlippage, initialAutoEnabled, defaultValidationStrings(), emitToUi = true)
+
+    internal data class ValidationStrings(
+        val errorZeroTitle: () -> String,
+        val errorTooLowText: () -> String,
+        val title: () -> String,
+        val errorTooHighText: (String) -> String,
+        val warningUnusualText: () -> String,
+    )
+
     private var slippage: BigDecimal = initialSlippage
+    private var autoEnabled: Boolean = initialAutoEnabled
     private var caution: CautionViewItem? = null
     private var isValid: Boolean = true
 
@@ -22,64 +39,89 @@ class SwapTransactionSlippageViewModel(
 
     override fun createState() = SwapTransactionSlippageUiState(
         slippage = slippage,
+        autoEnabled = autoEnabled,
         caution = caution,
         applyEnabled = isValid,
-        resetEnabled = slippage.compareTo(DEFAULT_SLIPPAGE) != 0
+        resetEnabled = !autoEnabled || slippage.compareTo(DEFAULT_SLIPPAGE) != 0
     )
 
+    internal fun snapshotState(): SwapTransactionSlippageUiState = createState()
+
+    private fun publishState() {
+        if (emitToUi) {
+            emitState()
+        }
+    }
+
+    fun onToggleAuto(enabled: Boolean) {
+        if (autoEnabled == enabled) return
+        autoEnabled = enabled
+        validateAndUpdateCaution()
+        publishState()
+    }
+
     fun onSlippageChange(value: BigDecimal) {
+        autoEnabled = false
         slippage = value
         validateAndUpdateCaution()
-        emitState()
+        publishState()
     }
 
     fun onIncrement() {
+        autoEnabled = false
         val newValue = slippage + STEP
         if (newValue <= MAX_SLIPPAGE) {
             slippage = newValue
-            validateAndUpdateCaution()
-            emitState()
         }
+        validateAndUpdateCaution()
+        publishState()
     }
 
     fun onDecrement() {
+        autoEnabled = false
         val newValue = slippage - STEP
         if (newValue >= MIN_SLIPPAGE) {
             slippage = newValue
-            validateAndUpdateCaution()
-            emitState()
         }
+        validateAndUpdateCaution()
+        publishState()
     }
 
     fun onReset() {
+        autoEnabled = true
         slippage = DEFAULT_SLIPPAGE
         validateAndUpdateCaution()
-        emitState()
+        publishState()
     }
 
     private fun validateAndUpdateCaution() {
+        if (autoEnabled) {
+            isValid = true
+            caution = null
+            return
+        }
         when {
             slippage < MIN_SLIPPAGE -> {
                 isValid = false
                 caution = CautionViewItem(
-                    title = Translator.getString(R.string.SwapSettings_Error_SlippageZero),
-                    text = Translator.getString(R.string.SwapSettings_Error_SlippageTooLow),
+                    title = strings.errorZeroTitle(),
+                    text = strings.errorTooLowText(),
                     type = CautionViewItem.Type.Error
                 )
             }
             slippage > MAX_SLIPPAGE -> {
                 isValid = false
                 caution = CautionViewItem(
-                    title = Translator.getString(R.string.SwapSettings_SlippageTitle),
-                    text = Translator.getString(R.string.SwapSettings_Error_SlippageTooHigh, MAX_SLIPPAGE.toPlainString()),
+                    title = strings.title(),
+                    text = strings.errorTooHighText(MAX_SLIPPAGE.toPlainString()),
                     type = CautionViewItem.Type.Error
                 )
             }
             slippage > WARNING_THRESHOLD -> {
                 isValid = true
                 caution = CautionViewItem(
-                    title = Translator.getString(R.string.SwapSettings_SlippageTitle),
-                    text = Translator.getString(R.string.SwapSettings_Warning_UnusualSlippage),
+                    title = strings.title(),
+                    text = strings.warningUnusualText(),
                     type = CautionViewItem.Type.Warning
                 )
             }
@@ -98,14 +140,26 @@ class SwapTransactionSlippageViewModel(
         val STEP: BigDecimal = BigDecimal("0.5")
         const val DECIMALS = 2
 
-        fun init(initialSlippage: BigDecimal): CreationExtras.() -> SwapTransactionSlippageViewModel = {
-            SwapTransactionSlippageViewModel(initialSlippage)
+        private fun defaultValidationStrings() = ValidationStrings(
+            errorZeroTitle = { Translator.getString(R.string.SwapSettings_Error_SlippageZero) },
+            errorTooLowText = { Translator.getString(R.string.SwapSettings_Error_SlippageTooLow) },
+            title = { Translator.getString(R.string.SwapSettings_SlippageTitle) },
+            errorTooHighText = { max -> Translator.getString(R.string.SwapSettings_Error_SlippageTooHigh, max) },
+            warningUnusualText = { Translator.getString(R.string.SwapSettings_Warning_UnusualSlippage) },
+        )
+
+        fun init(
+            initialSlippage: BigDecimal,
+            initialAutoEnabled: Boolean = true,
+        ): CreationExtras.() -> SwapTransactionSlippageViewModel = {
+            SwapTransactionSlippageViewModel(initialSlippage, initialAutoEnabled)
         }
     }
 }
 
 data class SwapTransactionSlippageUiState(
     val slippage: BigDecimal,
+    val autoEnabled: Boolean,
     val caution: CautionViewItem?,
     val applyEnabled: Boolean,
     val resetEnabled: Boolean

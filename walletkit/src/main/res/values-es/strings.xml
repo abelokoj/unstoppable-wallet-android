@@ -2127,4 +2127,13 @@
     <string name="ApprovalAccess_TorMode_FollowWallet_Description">Usa HTTPS directo cuando la conexión Tor está desactivada y enruta los análisis por Tor cuando la conexión Tor está activada.</string>
     <string name="ApprovalAccess_TorStatus_Label">Transporte Tor para análisis</string>
     <string name="ApprovalAccess_TorPrivacyNote">Cuando se usa Tor para Revocar acceso, las solicitudes de RPC e historial pasan por Tor con resolución DNS remota y fallan de forma cerrada si Tor no está disponible. Cambiar a HTTPS directo expone tu dirección IP al RPC seleccionado y al explorador de historial mientras la conexión Tor esté desactivada.</string>
+    <string name="SwapError_SlippageTooLow_Title">Deslizamiento demasiado bajo</string>
+    <string name="SwapError_SlippageTooLow_Suggested">La tolerancia de deslizamiento puede ser demasiado baja para este swap o el token cobra una comisión por transferencia. Toca aquí o abre la configuración de deslizamiento y prueba con %1$s.\n\n%2$s</string>
+    <string name="SwapError_SlippageTooLow_Max">Este swap falló debido al deslizamiento o a una comisión de transferencia del token, incluso con la configuración máxima de deslizamiento.\n\n%1$s</string>
+    <string name="SwapError_SlippageTooLow_AboveAutoCap">Este token requiere aproximadamente %1$s de deslizamiento, lo que supera el límite de %2$s del deslizamiento automático. Toca aquí para establecerlo manualmente si deseas continuar.\n\n%3$s</string>
+    <string name="SwapError_SlippageTooLow_Unswappable">Incluso con el deslizamiento máximo, este swap falló en la cadena. Este token puede restringir transferencias o ser incompatible con esta ruta.\n\n%1$s</string>
+    <string name="Swap_SlippageAutoValue">Auto (%1$s)</string>
+    <string name="SwapSettings_AutoSlippage_Title">Deslizamiento automático</string>
+    <string name="SwapSettings_AutoSlippage_Description">Comienza en 1% y detecta automáticamente en la cadena el deslizamiento necesario (hasta 13%) para tokens con comisión por transferencia o volátiles, sin usar APIs de terceros.</string>
+    <string name="SwapSettings_ManualSlippage_Header">Deslizamiento manual</string>
 </resources>

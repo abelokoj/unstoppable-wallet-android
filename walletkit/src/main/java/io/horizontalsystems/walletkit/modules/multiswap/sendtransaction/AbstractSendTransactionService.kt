@@ -44,6 +44,17 @@ abstract class AbstractSendTransactionService(val hasSettings: Boolean, val hasN
     abstract suspend fun setSendTransactionData(data: SendTransactionData)
 
     /**
+     * Optional read-only on-chain probe that discovers the actual slippage required when
+     * an EVM swap reverts due to low slippage or a token transfer tax.
+     */
+    open suspend fun probeRequiredSlippage(
+        data: SendTransactionData,
+        currentSlippage: BigDecimal,
+        expectedAmountOut: BigDecimal?,
+        outputDecimals: Int,
+    ): SlippageProbeResult = SlippageProbeResult.UnsupportedOrUnavailable
+
+    /**
      * A new, unstarted service for the same token that starts from this one's fee choices, for a
      * deposit whose destination is only known right before signing (a swap provider's deposit
      * address arrives with the order, after the confirmation screen estimated against a stand-in).

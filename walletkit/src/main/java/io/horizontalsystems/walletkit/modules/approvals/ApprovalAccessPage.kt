@@ -194,7 +194,7 @@ private fun ApprovalContractRow(item: ApprovalAccessItem, network: String, selec
             Text(item.token?.coin?.name ?: item.name ?: stringResource(R.string.ApprovalAccess_UnknownToken),
                 color = ComposeAppTheme.colors.leah, style = ComposeAppTheme.typography.headline2,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(listOfNotNull(item.token?.coin?.code?.takeIf { it.isNotBlank() }, network.takeIf { it.isNotBlank() }).joinToString(" · "),
+            Text(listOfNotNull(item.token?.coin?.code?.takeIf { it.isNotBlank() }, network.takeIf { it.isNotBlank() }).joinToString(" | "),
                 color = ComposeAppTheme.colors.grey, style = ComposeAppTheme.typography.subhead,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${item.contract.take(8)}…${item.contract.takeLast(6)}",

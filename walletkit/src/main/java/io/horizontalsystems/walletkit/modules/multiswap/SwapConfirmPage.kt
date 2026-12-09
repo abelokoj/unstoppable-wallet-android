@@ -221,9 +221,16 @@ private fun SwapConfirmInternal(
         onClickNonceSettings = onClickNonceSettings,
         onClickSlippageSettings = uiState.slippage?.let { slippage ->
             navigation.slideFromRightForResult<SwapSettingsSlippagePage.Result>(
-                { SwapSettingsSlippagePage(SwapSettingsSlippagePage.Input(slippage)) }
+                {
+                    SwapSettingsSlippagePage(
+                        SwapSettingsSlippagePage.Input(
+                            slippage = slippage,
+                            autoEnabled = uiState.autoSlippageEnabled,
+                        )
+                    )
+                }
             ) {
-                viewModel.setSlippage(it.slippage)
+                viewModel.setSlippageSettings(it.slippage, it.autoEnabled)
             }
         },
         onClickRecipientSettings = navigation.slideFromRightForResult<SwapSettingsRecipientPage.Result>(
@@ -281,7 +288,12 @@ private fun SwapConfirmInternal(
                                     is WatchAccountException ->
                                         Translator.getString(R.string.Hud_Text_ChangeWallet)
 
-                                    else -> t.message ?: t.javaClass.simpleName
+                                    else -> SwapSlippageErrorAdvisor.enrichMessage(
+                                        rawMessage = t.message ?: t.javaClass.simpleName,
+                                        currentSlippage = uiState.slippage,
+                                        slippageEditable = uiState.slippage != null,
+                                        autoSlippageEnabled = uiState.autoSlippageEnabled,
+                                    )
                                 }
                                 navigation.slideFromBottom(ErrorSheet(ErrorSheet.Input(message)))
                             }
@@ -447,7 +459,40 @@ private fun SwapConfirmInternal(
         }
 
         if (uiState.cautions.isNotEmpty()) {
-            Cautions(cautions = uiState.cautions)
+            val suggestedSlippage = uiState.suggestedSlippage
+            if (suggestedSlippage != null && uiState.slippage != null) {
+                val slippageTitle = stringResource(R.string.SwapError_SlippageTooLow_Title)
+                val openSuggestedSlippage = navigation.slideFromRightForResult<SwapSettingsSlippagePage.Result>(
+                    {
+                        SwapSettingsSlippagePage(
+                            SwapSettingsSlippagePage.Input(
+                                slippage = suggestedSlippage,
+                                autoEnabled = false,
+                            )
+                        )
+                    }
+                ) {
+                    viewModel.setSlippageSettings(it.slippage, it.autoEnabled)
+                }
+                uiState.cautions.forEach { caution ->
+                    val alertType = when (caution.type) {
+                        io.horizontalsystems.walletkit.core.ethereum.CautionViewItem.Type.Error -> AlertType.Critical
+                        io.horizontalsystems.walletkit.core.ethereum.CautionViewItem.Type.Warning -> AlertType.Caution
+                    }
+                    AlertCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, top = 16.dp),
+                        format = AlertFormat.Structured,
+                        type = alertType,
+                        text = caution.text,
+                        titleCustom = caution.title,
+                        onClick = if (caution.title == slippageTitle) openSuggestedSlippage else null,
+                    )
+                }
+            } else {
+                Cautions(cautions = uiState.cautions)
+            }
         }
     }
 }
