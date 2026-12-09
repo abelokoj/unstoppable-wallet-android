@@ -4,7 +4,11 @@ import com.google.gson.JsonObject
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-internal data class ApprovalHistoryTransaction(val hash: String, val block: Long)
+internal data class ApprovalHistoryTransaction(
+    val hash: String,
+    val block: Long,
+    val mayEmitApproval: Boolean = true,
+)
 
 /** Session pagination only: every new scan starts from remote address history, never the wallet database. */
 internal class ApprovalHistoryScan(val pageSize: Int = 50) {
@@ -19,9 +23,25 @@ internal class ApprovalHistoryScan(val pageSize: Int = 50) {
     private var pending: List<ApprovalHistoryTransaction>? = null
     private var next = 0
 
-    suspend fun scan(latest: Long, fetch: suspend (Long, Int) -> List<ApprovalHistoryTransaction>,
-        readReceipt: suspend (ApprovalHistoryTransaction) -> Unit, onProgress: (Long) -> Unit) {
-        require(latest >= 0 && pageSize in 1..100)
+    suspend fun scan(
+        latest: Long,
+        fetch: suspend (Long, Int) -> List<ApprovalHistoryTransaction>,
+        readReceipt: suspend (ApprovalHistoryTransaction) -> Unit,
+        onProgress: (Long) -> Unit,
+    ) {
+        scanBatched(latest, fetch, batchSize = 1, readReceipts = { batch ->
+            batch.forEach { readReceipt(it) }
+        }, onProgress = onProgress)
+    }
+
+    suspend fun scanBatched(
+        latest: Long,
+        fetch: suspend (Long, Int) -> List<ApprovalHistoryTransaction>,
+        batchSize: Int = 15,
+        readReceipts: suspend (List<ApprovalHistoryTransaction>) -> Unit,
+        onProgress: (Long) -> Unit,
+    ) {
+        require(latest >= 0 && pageSize in 1..100 && batchSize >= 1)
         if (!started || complete || latest < head) {
             head = latest
             oldestBlock = latest
@@ -38,10 +58,27 @@ internal class ApprovalHistoryScan(val pageSize: Int = 50) {
         }
         while (next < rows.size) {
             currentCoroutineContext().ensureActive()
-            val tx = rows[next]
-            readReceipt(tx)
-            next++
-            oldestBlock = minOf(oldestBlock, tx.block)
+            // Skip plain native transfers and failed transactions immediately (cannot emit approvals).
+            while (next < rows.size && !rows[next].mayEmitApproval) {
+                oldestBlock = minOf(oldestBlock, rows[next].block)
+                next++
+                onProgress(oldestBlock)
+            }
+            if (next >= rows.size) break
+
+            val chunk = mutableListOf<ApprovalHistoryTransaction>()
+            var cursor = next
+            while (cursor < rows.size && chunk.size < batchSize) {
+                if (rows[cursor].mayEmitApproval) {
+                    chunk += rows[cursor]
+                }
+                cursor++
+            }
+            readReceipts(chunk)
+            for (i in next until cursor) {
+                oldestBlock = minOf(oldestBlock, rows[i].block)
+            }
+            next = cursor
             onProgress(oldestBlock)
         }
         complete = rows.size < pageSize
@@ -65,7 +102,12 @@ internal fun parseApprovalHistory(response: JsonObject, owner: String, head: Lon
         val block = tx.get("blockNumber")?.asString?.toLongOrNull()
         require(block != null && block in 0..head)
         require(tx.get("from")?.asString?.equals(owner, true) == true || tx.get("to")?.asString?.equals(owner, true) == true)
-        ApprovalHistoryTransaction(hash.lowercase(), block)
+        val isError = tx.get("isError")?.takeUnless { it.isJsonNull }?.asString
+        val receiptStatus = tx.get("txreceipt_status")?.takeUnless { it.isJsonNull }?.asString
+        val input = tx.get("input")?.takeUnless { it.isJsonNull }?.asString?.trim()
+        val failed = isError == "1" || receiptStatus == "0"
+        val emptyCalldata = input != null && (input.isEmpty() || input.equals("0x", ignoreCase = true))
+        ApprovalHistoryTransaction(hash.lowercase(), block, mayEmitApproval = !failed && !emptyCalldata)
     }
     require(parsed.map { it.hash }.distinct().size == parsed.size)
     require(parsed.zipWithNext().all { (a, b) -> a.block >= b.block })

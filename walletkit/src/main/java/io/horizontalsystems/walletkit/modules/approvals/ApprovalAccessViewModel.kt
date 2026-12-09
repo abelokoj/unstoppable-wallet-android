@@ -87,6 +87,16 @@ class ApprovalAccessViewModel(val account: Account?) : ViewModel() {
             }
         }
         viewModelScope.launch {
+            var lastTorMode = App.localStorage.approvalScanTorModeFlow.value
+            App.localStorage.approvalScanTorModeFlow.collect { mode ->
+                if (mode != lastTorMode) {
+                    lastTorMode = mode
+                    services.clear()
+                    select(state.network)
+                }
+            }
+        }
+        viewModelScope.launch {
             App.accountManager.activeAccountStateFlow.collect {
                 if (App.accountManager.activeAccount?.id != account?.id) {
                     generation++

@@ -2117,4 +2117,13 @@
     <string name="UnlistedPrice_Info_Footer">目录中的代币始终继续使用内置行情源。经由 Tor 的路径采用故障关闭机制，绝不回退至明网直连，每次仅查询单个代币，并忽略低流动性资金池以防范虚假价格。</string>
     <string name="CoinInfo_EstimatedPrice">估算价格</string>
     <string name="CoinInfo_PriceDisplayRoute">价格显示路径</string>
+    <string name="Privacy_ApprovalScan">撤销访问权限扫描</string>
+    <string name="Privacy_ApprovalScan_Description">选择“撤销访问权限”扫描是默认按需使用 Tor，还是跟随钱包的 Tor 设置。</string>
+    <string name="ApprovalAccess_Section_TorTransport">扫描隐私传输</string>
+    <string name="ApprovalAccess_TorMode_OnDemand">按需 Tor（默认）</string>
+    <string name="ApprovalAccess_TorMode_OnDemand_Description">在执行“撤销访问权限”扫描时自动启动内置 Tor 以隐藏您的 IP 和 DNS 查询，不会将其他钱包流量路由至 Tor。</string>
+    <string name="ApprovalAccess_TorMode_FollowWallet">直连 HTTPS（启用时使用 Tor）</string>
+    <string name="ApprovalAccess_TorMode_FollowWallet_Description">在 Tor 连接关闭时使用直连 HTTPS，在 Tor 连接开启时通过 Tor 路由扫描请求。</string>
+    <string name="ApprovalAccess_TorStatus_Label">Tor 扫描传输</string>
+    <string name="ApprovalAccess_TorPrivacyNote">当“撤销访问权限”使用 Tor 时，RPC 和历史记录请求会通过 Tor 隧道传输并启用远程 DNS 解析，若 Tor 不可用则采用故障关闭机制。切换为直连 HTTPS 后，在 Tor 连接关闭期间，您的 IP 地址将暴露给所选 RPC 和历史记录浏览器。</string>
 </resources>

@@ -95,4 +95,62 @@ class ApprovalRpcFallbackTest {
             assertEquals(1, calls)
         }
     }
+
+    @Test fun `approvalRpcProviders groups mirrors per source and orders HTTP ahead of WebSocket`() {
+        val selected = EvmSyncSource("blockrazor", "BlockRazor", listOf(URI("https://blockrazor.example")))
+        val binance = EvmSyncSource(
+            "binance", "Binance",
+            listOf(URI("wss://ws.binance.example"), URI("https://seed1.binance.example"), URI("https://seed2.binance.example")),
+        )
+        val providers = approvalRpcProviders(selected, listOf(binance, selected))
+        assertEquals(listOf("blockrazor", "binance"), providers.map { it.sourceId })
+        assertEquals(
+            listOf("https://seed1.binance.example", "https://seed2.binance.example", "wss://ws.binance.example"),
+            providers[1].endpoints.map { it.url },
+        )
+    }
+
+    @Test fun `readApprovalRpcProviders stops after two confirming providers and skips mirrors and dead backups`() = runBlocking {
+        val providers = listOf(
+            ApprovalRpcProvider("blockrazor", listOf(ApprovalRpcEndpoint("https://br", null, "blockrazor"))),
+            ApprovalRpcProvider(
+                "binance",
+                listOf(
+                    ApprovalRpcEndpoint("https://seed1", null, "binance"),
+                    ApprovalRpcEndpoint("https://seed2", null, "binance"),
+                    ApprovalRpcEndpoint("https://seed3", null, "binance"),
+                ),
+            ),
+            ApprovalRpcProvider("dead", listOf(ApprovalRpcEndpoint("https://dead", null, "dead"))),
+        )
+        val called = mutableListOf<String>()
+        val result = readApprovalRpcProviders(providers, {}, List<Int>::isEmpty, minConfirmingProviders = 2) { ep ->
+            called += ep.url
+            if (ep.sourceId == "dead") error("offline")
+            emptyList()
+        }
+        assertTrue(result.isEmpty())
+        assertEquals(listOf("https://br", "https://seed1"), called)
+    }
+
+    @Test fun `readApprovalRpcProviders tolerates dead backup on eth_call zero while surfacing backup active approvals`() = runBlocking {
+        val providers = listOf(
+            ApprovalRpcProvider("primary", listOf(ApprovalRpcEndpoint("https://primary", null, "primary"))),
+            ApprovalRpcProvider("dead", listOf(ApprovalRpcEndpoint("https://dead", null, "dead"))),
+        )
+        val zero = readApprovalRpcProviders(
+            providers, {}, { it == 0 }, minConfirmingProviders = 2, tolerateBackupErrors = true,
+        ) { ep ->
+            if (ep.sourceId == "dead") error("offline") else 0
+        }
+        assertEquals(0, zero)
+
+        // When a healthy backup sees an active approval even though primary returned 0, backup wins immediately.
+        val active = readApprovalRpcProviders(
+            providers, {}, { it == 0 }, minConfirmingProviders = 2, tolerateBackupErrors = true,
+        ) { ep ->
+            if (ep.sourceId == "primary") 0 else 42
+        }
+        assertEquals(42, active)
+    }
 }

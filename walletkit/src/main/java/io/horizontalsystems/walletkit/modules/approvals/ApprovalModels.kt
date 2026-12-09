@@ -1,13 +1,39 @@
 package io.horizontalsystems.walletkit.modules.approvals
 
+import androidx.annotation.StringRes
+import io.horizontalsystems.marketkit.models.Token
+import io.horizontalsystems.walletkit.R
 import io.horizontalsystems.walletkit.modules.multiswap.sendtransaction.EvmTransactionData
 import kotlinx.serialization.Serializable
 import java.math.BigDecimal
 import java.math.BigInteger
-import io.horizontalsystems.marketkit.models.Token
 
 @Serializable
 enum class ApprovalKind { Token, Nft, NftCollection }
+
+enum class ApprovalScanTorMode(
+    val raw: String,
+    @param:StringRes val titleRes: Int,
+    @param:StringRes val descriptionRes: Int,
+) {
+    OnDemand(
+        raw = "on_demand",
+        titleRes = R.string.ApprovalAccess_TorMode_OnDemand,
+        descriptionRes = R.string.ApprovalAccess_TorMode_OnDemand_Description,
+    ),
+    FollowWalletTor(
+        raw = "follow_wallet_tor",
+        titleRes = R.string.ApprovalAccess_TorMode_FollowWallet,
+        descriptionRes = R.string.ApprovalAccess_TorMode_FollowWallet_Description,
+    );
+
+    companion object {
+        val default: ApprovalScanTorMode = OnDemand
+
+        fun fromRaw(raw: String?): ApprovalScanTorMode =
+            entries.firstOrNull { it.raw == raw } ?: default
+    }
+}
 
 /** No provider may supply arbitrary transaction calldata to this tool. */
 @Serializable

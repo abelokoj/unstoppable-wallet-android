@@ -15,6 +15,7 @@ class TorSocksProxyTest {
         override val torStatusFlow = MutableStateFlow(TorStatus.Connected)
         override val priceTorStatusFlow = MutableStateFlow(TorStatus.Connected)
         override val bootstrapProgressFlow = MutableStateFlow<Int?>(null)
+        var httpProxy: Proxy? = Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", 8118))
         override fun start() = Unit
         override suspend fun stop() = true
         override fun setTorAsEnabled() { isTorEnabled = true }
@@ -22,7 +23,7 @@ class TorSocksProxyTest {
         override suspend fun newCircuits() = Unit
         override fun ensureAuxiliaryTorStarted() = Unit
         override fun stopAuxiliaryTor() = Unit
-        override fun priceHttpProxy(): Proxy? = null
+        override fun priceHttpProxy(): Proxy? = httpProxy
     }
 
     private fun withProperties(block: () -> Unit) {
@@ -68,5 +69,28 @@ class TorSocksProxyTest {
         System.setProperty("socksProxyPort", "9050")
         System.setProperty("socksProxyHost", "192.0.2.1")
         assertThrows(IllegalStateException::class.java) { tor.requireSocksProxy() }
+    }
+
+    @Test
+    fun `requirePriceHttpProxy accepts connected loopback HTTP tunnel and rejects non-HTTP or disconnected state`() {
+        val tor = Tor()
+        tor.isTorEnabled = false // Auxiliary on-demand mode works even when full-wallet Tor is off
+        assertEquals(Proxy.Type.HTTP, tor.requirePriceHttpProxy().type())
+        assertEquals(8118, (tor.requirePriceHttpProxy().address() as InetSocketAddress).port)
+
+        tor.priceTorStatusFlow.value = TorStatus.Connecting
+        assertThrows(IllegalStateException::class.java) { tor.requirePriceHttpProxy() }
+        tor.priceTorStatusFlow.value = TorStatus.Connected
+
+        for (bad in listOf(
+            null,
+            Proxy.NO_PROXY,
+            Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", 9050)),
+            Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", 1)),
+            Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved("192.0.2.1", 8118)),
+        )) {
+            tor.httpProxy = bad
+            assertThrows(IllegalStateException::class.java) { tor.requirePriceHttpProxy() }
+        }
     }
 }

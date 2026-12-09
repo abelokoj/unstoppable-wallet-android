@@ -2477,4 +2477,13 @@
     <string name="UnlistedPrice_Info_Footer">Catalogue tokens always continue using the built-in market feed. Tor-backed routes fail closed and never fall back to direct clearnet, query one token at a time, and ignore low-liquidity pools to guard against fake prices.</string>
     <string name="CoinInfo_EstimatedPrice">Estimated Price</string>
     <string name="CoinInfo_PriceDisplayRoute">Price Display Route</string>
+    <string name="Privacy_ApprovalScan">Revoke Access Scanning</string>
+    <string name="Privacy_ApprovalScan_Description">Choose whether Revoke Access scans use on-demand Tor by default or follow the wallet Tor setting.</string>
+    <string name="ApprovalAccess_Section_TorTransport">Scan Privacy Transport</string>
+    <string name="ApprovalAccess_TorMode_OnDemand">On-demand Tor (Default)</string>
+    <string name="ApprovalAccess_TorMode_OnDemand_Description">Starts embedded Tor automatically for Revoke Access scans to hide your IP and DNS lookups, without routing other wallet traffic through Tor.</string>
+    <string name="ApprovalAccess_TorMode_FollowWallet">Direct HTTPS (Tor when enabled)</string>
+    <string name="ApprovalAccess_TorMode_FollowWallet_Description">Uses direct HTTPS when Tor Connection is off, and routes scans through Tor when Tor Connection is switched on.</string>
+    <string name="ApprovalAccess_TorStatus_Label">Tor Scan Transport</string>
+    <string name="ApprovalAccess_TorPrivacyNote">When Tor is used for Revoke Access, RPC and history requests tunnel through Tor with remote DNS resolution and fail closed if Tor is unavailable. Switching to Direct HTTPS exposes your IP address to the selected RPC and history explorer while Tor Connection is off.</string>
 </resources>

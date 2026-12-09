@@ -33,13 +33,20 @@ import io.horizontalsystems.walletkit.ui.compose.components.HsCheckbox
 import io.horizontalsystems.walletkit.ui.compose.components.HsDivider
 import io.horizontalsystems.walletkit.ui.compose.components.HsImageCircle
 import io.horizontalsystems.walletkit.ui.compose.components.MenuItem
+import io.horizontalsystems.walletkit.core.App
 import io.horizontalsystems.walletkit.modules.evmnetwork.EvmNetworkPage
 import io.horizontalsystems.walletkit.modules.nav3.HSNavigation
 import io.horizontalsystems.walletkit.modules.nav3.HSPage
+import io.horizontalsystems.walletkit.modules.settings.privacy.ApprovalScanPrivacyPage
 import io.horizontalsystems.walletkit.uiv3.components.ApprovalScanningAnimation
 import io.horizontalsystems.walletkit.uiv3.components.HSScaffold
 import io.horizontalsystems.walletkit.uiv3.components.bottombars.ButtonsGroupVertical
 import io.horizontalsystems.walletkit.uiv3.components.cell.CellLeftCoinIcon
+import io.horizontalsystems.walletkit.uiv3.components.cell.CellMiddleInfo
+import io.horizontalsystems.walletkit.uiv3.components.cell.CellPrimary
+import io.horizontalsystems.walletkit.uiv3.components.cell.CellRightNavigation
+import io.horizontalsystems.walletkit.uiv3.components.cell.hs
+import io.horizontalsystems.walletkit.ui.compose.components.cell.SectionUniversalLawrence
 import io.horizontalsystems.walletkit.uiv3.components.controls.*
 import io.horizontalsystems.walletkit.uiv3.components.info.TextBlock
 import kotlinx.serialization.Serializable
@@ -205,15 +212,32 @@ private fun ApprovalContractRow(item: ApprovalAccessItem, network: String, selec
 @Serializable
 data object ApprovalAccessHelpPage : HSPage() {
     @Composable override fun GetContent(navigation: HSNavigation) {
+        val torMode by App.localStorage.approvalScanTorModeFlow.collectAsState()
         HSScaffold(title = stringResource(R.string.ApprovalAccess_Title), onBack = navigation::removeLastOrNull) {
-            LazyColumn { item {
-                TextBlock(stringResource(R.string.ApprovalAccess_Intro))
-                TextBlock(stringResource(R.string.ApprovalAccess_Privacy))
-                TextBlock(stringResource(R.string.ApprovalAccess_HistoryLimits))
-                TextBlock(stringResource(R.string.ApprovalAccess_NamesHelp))
-                TextBlock(stringResource(R.string.ApprovalAccess_SeparateTransactions))
-                TextBlock(stringResource(R.string.ApprovalAccess_Limits))
-            } }
+            LazyColumn {
+                item {
+                    Spacer(Modifier.height(12.dp))
+                    SectionUniversalLawrence {
+                        CellPrimary(
+                            middle = {
+                                CellMiddleInfo(
+                                    title = stringResource(R.string.Privacy_ApprovalScan).hs,
+                                    subtitle = stringResource(torMode.titleRes).hs,
+                                )
+                            },
+                            right = { CellRightNavigation() },
+                            onClick = { navigation.slideFromRight(ApprovalScanPrivacyPage) },
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    TextBlock(stringResource(R.string.ApprovalAccess_Intro))
+                    TextBlock(stringResource(R.string.ApprovalAccess_Privacy))
+                    TextBlock(stringResource(R.string.ApprovalAccess_HistoryLimits))
+                    TextBlock(stringResource(R.string.ApprovalAccess_NamesHelp))
+                    TextBlock(stringResource(R.string.ApprovalAccess_SeparateTransactions))
+                    TextBlock(stringResource(R.string.ApprovalAccess_Limits))
+                }
+            }
         }
     }
 }

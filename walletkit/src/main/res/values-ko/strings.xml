@@ -2114,4 +2114,13 @@
     <string name="UnlistedPrice_Info_Footer">카탈로그 토큰은 항상 기본 마켓 피드를 계속 사용합니다. Tor 기반 경로는 실패 시 차단되며 직접 클리어넷으로 전환되지 않고, 한 번에 하나의 토큰만 조회하며, 허위 가격을 방지하기 위해 유동성이 낮은 풀은 무시합니다.</string>
     <string name="CoinInfo_EstimatedPrice">예상 가격</string>
     <string name="CoinInfo_PriceDisplayRoute">가격 표시 경로</string>
+    <string name="Privacy_ApprovalScan">접근 권한 철회 스캔</string>
+    <string name="Privacy_ApprovalScan_Description">접근 권한 철회 스캔에 기본적으로 필요 시 Tor를 사용할지, 지갑 Tor 설정을 따를지 선택합니다.</string>
+    <string name="ApprovalAccess_Section_TorTransport">스캔 개인정보 보호 전송</string>
+    <string name="ApprovalAccess_TorMode_OnDemand">필요 시 Tor (기본값)</string>
+    <string name="ApprovalAccess_TorMode_OnDemand_Description">다른 지갑 트래픽을 Tor로 라우팅하지 않고 IP와 DNS 조회를 숨기기 위해 접근 권한 철회 스캔 시 내장 Tor를 자동으로 시작합니다.</string>
+    <string name="ApprovalAccess_TorMode_FollowWallet">직접 HTTPS (활성화 시 Tor 사용)</string>
+    <string name="ApprovalAccess_TorMode_FollowWallet_Description">Tor 연결이 꺼져 있을 때는 직접 HTTPS를 사용하고, Tor 연결이 켜져 있을 때는 스캔을 Tor로 라우팅합니다.</string>
+    <string name="ApprovalAccess_TorStatus_Label">Tor 스캔 전송</string>
+    <string name="ApprovalAccess_TorPrivacyNote">접근 권한 철회에 Tor를 사용할 때 RPC 및 기록 요청은 원격 DNS 확인과 함께 Tor를 통해 터널링되며 Tor를 사용할 수 없으면 실패 시 차단됩니다. 직접 HTTPS로 전환하면 Tor 연결이 꺼져 있는 동안 선택한 RPC 및 기록 탐색기에 IP 주소가 노출됩니다.</string>
 </resources>
