@@ -116,4 +116,128 @@ class PancakeCrossChainTest {
 
     private fun map(s: PancakeBridgeStatus) = s.validatedStatus("0x" + "a".repeat(64), 8453, 42161,
         quote().inputToken!!, quote().outputToken!!, BigInteger("100000000"), BigInteger("99978844"))
+
+    @Test fun `destination receipt verification checks status and ERC20 transfer amount`() {
+        val fillHash = "0x" + "c".repeat(64)
+        val token = quote().outputToken!!
+        val recipient = owner
+        val otherRecipient = "0x2222222222222222222222222222222222222222"
+        val otherToken = "0x3333333333333333333333333333333333333333"
+        val minOut = BigInteger("99978844")
+
+        assertEquals(
+            SwapStatus.Swapping,
+            PancakeBridgeStatus.verifyEvmDestinationReceipt(null, fillHash, token, recipient, minOut)
+        )
+        assertEquals(
+            SwapStatus.Completed,
+            PancakeBridgeStatus.verifyEvmDestinationReceipt(
+                receipt(fillHash, "0x1", listOf(transferLog(token, recipient, minOut))),
+                fillHash, token, recipient, minOut
+            )
+        )
+        // Multiple split fills summing to >= minimumOutput
+        assertEquals(
+            SwapStatus.Completed,
+            PancakeBridgeStatus.verifyEvmDestinationReceipt(
+                receipt(fillHash, "0x1", listOf(
+                    transferLog(token, recipient, BigInteger("50000000")),
+                    transferLog(token, recipient, BigInteger("49978844")),
+                )),
+                fillHash, token, recipient, minOut
+            )
+        )
+        // Under-delivered, wrong recipient, wrong token, removed log, or reverted tx -> ActionRequired
+        assertEquals(
+            SwapStatus.ActionRequired,
+            PancakeBridgeStatus.verifyEvmDestinationReceipt(
+                receipt(fillHash, "0x1", listOf(transferLog(token, recipient, minOut.subtract(BigInteger.ONE)))),
+                fillHash, token, recipient, minOut
+            )
+        )
+        assertEquals(
+            SwapStatus.ActionRequired,
+            PancakeBridgeStatus.verifyEvmDestinationReceipt(
+                receipt(fillHash, "0x1", listOf(transferLog(token, otherRecipient, minOut))),
+                fillHash, token, recipient, minOut
+            )
+        )
+        assertEquals(
+            SwapStatus.ActionRequired,
+            PancakeBridgeStatus.verifyEvmDestinationReceipt(
+                receipt(fillHash, "0x1", listOf(transferLog(otherToken, recipient, minOut))),
+                fillHash, token, recipient, minOut
+            )
+        )
+        assertEquals(
+            SwapStatus.ActionRequired,
+            PancakeBridgeStatus.verifyEvmDestinationReceipt(
+                receipt(fillHash, "0x1", listOf(transferLog(token, recipient, minOut, removed = true))),
+                fillHash, token, recipient, minOut
+            )
+        )
+        assertEquals(
+            SwapStatus.ActionRequired,
+            PancakeBridgeStatus.verifyEvmDestinationReceipt(
+                receipt(fillHash, "0x0", listOf(transferLog(token, recipient, minOut))),
+                fillHash, token, recipient, minOut
+            )
+        )
+        // Native destination asset succeeds on status == 0x1 without ERC-20 logs
+        assertEquals(
+            SwapStatus.Completed,
+            PancakeBridgeStatus.verifyEvmDestinationReceipt(
+                receipt(fillHash, "0x1", emptyList()),
+                fillHash, PancakeCrossChainTransaction.NATIVE, recipient, minOut
+            )
+        )
+        // Receipt hash mismatch is rejected
+        assertThrows(IllegalArgumentException::class.java) {
+            PancakeBridgeStatus.verifyEvmDestinationReceipt(
+                receipt("0x" + "d".repeat(64), "0x1", listOf(transferLog(token, recipient, minOut))),
+                fillHash, token, recipient, minOut
+            )
+        }
+    }
+
+    @Test fun `refund receipt verification and refundHash extraction`() {
+        val refundHash = "0x" + "e".repeat(64)
+        val base = status()
+        assertNull(base.refundHash)
+        val cmd = base.data!!.single()
+        val refunded = base.copy(
+            data = listOf(cmd.copy(
+                metadata = cmd.metadata!!.copy(depositRefundTxHash = refundHash)
+            ))
+        )
+        assertEquals(refundHash, refunded.refundHash)
+        assertEquals(SwapStatus.Refunded, map(refunded))
+
+        val badRefund = base.copy(
+            data = listOf(cmd.copy(
+                metadata = cmd.metadata!!.copy(depositRefundTxHash = "not-a-hash")
+            ))
+        )
+        assertNull(badRefund.refundHash)
+
+        assertEquals(SwapStatus.Swapping, PancakeBridgeStatus.verifyEvmRefundReceipt(null, refundHash))
+        assertEquals(SwapStatus.Refunded, PancakeBridgeStatus.verifyEvmRefundReceipt(receipt(refundHash, "0x1", emptyList()), refundHash))
+        assertEquals(SwapStatus.ActionRequired, PancakeBridgeStatus.verifyEvmRefundReceipt(receipt(refundHash, "0x0", emptyList()), refundHash))
+        assertThrows(IllegalArgumentException::class.java) {
+            PancakeBridgeStatus.verifyEvmRefundReceipt(receipt("0x" + "f".repeat(64), "0x1", emptyList()), refundHash)
+        }
+    }
+
+    private fun receipt(txHash: String, statusHex: String, logs: List<String>): JsonObject = gson.fromJson(
+        """{"transactionHash":"$txHash","status":"$statusHex","logs":[${logs.joinToString(",")}]}""",
+        JsonObject::class.java
+    )
+
+    private fun transferLog(token: String, to: String, amount: BigInteger, removed: Boolean = false): String {
+        val transferTopic = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+        val fromTopic = "0x" + "0".repeat(24) + "4".repeat(40)
+        val toTopic = "0x" + "0".repeat(24) + to.removePrefix("0x").lowercase()
+        val dataHex = "0x" + amount.toString(16).padStart(64, '0')
+        return """{"address":"$token","topics":["$transferTopic","$fromTopic","$toTopic"],"data":"$dataHex","removed":$removed}"""
+    }
 }

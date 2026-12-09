@@ -82,6 +82,13 @@ internal data class PancakeBridgeStatus(
             return (swapHash ?: data?.singleOrNull { it.command == "BRIDGE" }?.metadata?.fillTx)?.takeIf { isHash(it, chain) }
         }
 
+    val refundHash: String?
+        get() {
+            val chain = originChainId ?: return null
+            return data?.singleOrNull { it.command == "BRIDGE" }?.metadata?.depositRefundTxHash
+                ?.takeIf { isHash(it, chain) }
+        }
+
     fun validatedStatus(hash: String, origin: Long, destination: Long, input: String, output: String,
                         amount: BigInteger, minimumOutput: BigInteger): SwapStatus? {
         require(isHash(hash, origin) && transactionId.equals(hash, origin != PancakeNetworks.SOLANA)) {
@@ -112,4 +119,75 @@ internal data class PancakeBridgeStatus(
 
     private fun isHash(value: String, chain: Long) = if (chain == PancakeNetworks.SOLANA)
         value.matches(Regex("^[1-9A-HJ-NP-Za-km-z]{64,88}$")) else value.matches(Regex("^0x[0-9a-fA-F]{64}$"))
+
+    companion object {
+        private const val ERC20_TRANSFER_TOPIC =
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+
+        /**
+         * Independently verifies an EVM destination receipt before accepting a hosted Completed
+         * claim: requires a matching successful receipt (`status == 0x1`) and, for ERC-20 outputs
+         * with a known recipient, sums non-removed Transfer logs to confirm at least [minimumOutput]
+         * reached the recipient.
+         */
+        fun verifyEvmDestinationReceipt(
+            receipt: JsonObject?,
+            expectedHash: String,
+            outputToken: String,
+            recipient: String?,
+            minimumOutput: BigInteger,
+        ): SwapStatus {
+            if (receipt == null) return SwapStatus.Swapping
+            val txHash = receipt.get("transactionHash")?.takeIf { it.isJsonPrimitive }?.asString
+            require(txHash.equals(expectedHash, true)) {
+                "Destination receipt hash mismatch"
+            }
+            when (receipt.get("status")?.takeIf { it.isJsonPrimitive }?.asString?.lowercase()) {
+                "0x0" -> return SwapStatus.ActionRequired
+                "0x1" -> Unit
+                else -> return SwapStatus.Swapping
+            }
+            val normalizedOutput = outputToken.lowercase()
+            if (normalizedOutput != PancakeCrossChainTransaction.NATIVE &&
+                recipient != null &&
+                recipient.matches(Regex("^0x[0-9a-fA-F]{40}$"))
+            ) {
+                val expectedRecipientTopic = "0x" + "0".repeat(24) + recipient.removePrefix("0x").lowercase()
+                val logs = receipt.get("logs")?.takeIf { it.isJsonArray }?.asJsonArray ?: return SwapStatus.ActionRequired
+                var received = BigInteger.ZERO
+                for (entry in logs) {
+                    val log = entry.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+                    val removed = log.get("removed")?.takeIf { it.isJsonPrimitive }?.asBoolean == true
+                    if (removed) continue
+                    val logAddress = log.get("address")?.takeIf { it.isJsonPrimitive }?.asString ?: continue
+                    if (!logAddress.equals(normalizedOutput, true)) continue
+                    val topics = log.get("topics")?.takeIf { it.isJsonArray }?.asJsonArray ?: continue
+                    if (topics.size() != 3) continue
+                    val topic0 = topics[0]?.takeIf { it.isJsonPrimitive }?.asString ?: continue
+                    val topic2 = topics[2]?.takeIf { it.isJsonPrimitive }?.asString ?: continue
+                    if (!topic0.equals(ERC20_TRANSFER_TOPIC, true)) continue
+                    if (!topic2.equals(expectedRecipientTopic, true)) continue
+                    val dataHex = log.get("data")?.takeIf { it.isJsonPrimitive }?.asString ?: continue
+                    if (!dataHex.matches(Regex("^0x[0-9a-fA-F]{64}$"))) continue
+                    received = received.add(dataHex.drop(2).toBigInteger(16))
+                }
+                if (received < minimumOutput) return SwapStatus.ActionRequired
+            }
+            return SwapStatus.Completed
+        }
+
+        /** Independently verifies an EVM refund receipt on the origin chain before reporting Refunded. */
+        fun verifyEvmRefundReceipt(receipt: JsonObject?, expectedHash: String): SwapStatus {
+            if (receipt == null) return SwapStatus.Swapping
+            val txHash = receipt.get("transactionHash")?.takeIf { it.isJsonPrimitive }?.asString
+            require(txHash.equals(expectedHash, true)) {
+                "Refund receipt hash mismatch"
+            }
+            return when (receipt.get("status")?.takeIf { it.isJsonPrimitive }?.asString?.lowercase()) {
+                "0x1" -> SwapStatus.Refunded
+                "0x0" -> SwapStatus.ActionRequired
+                else -> SwapStatus.Swapping
+            }
+        }
+    }
 }

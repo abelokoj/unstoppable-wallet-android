@@ -5,7 +5,7 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import io.horizontalsystems.marketkit.models.BlockchainType
 import io.horizontalsystems.walletkit.core.App
-import io.horizontalsystems.walletkit.core.managers.requireSocksProxy
+import io.horizontalsystems.walletkit.core.managers.requirePriceHttpProxy
 import io.horizontalsystems.walletkit.modules.settings.privacy.tor.TorStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -36,13 +36,14 @@ internal object PancakeCrossChainNetwork {
         .build()
     private fun api(tor: Boolean): PancakeCrossChainApi = Retrofit.Builder()
         .baseUrl("https://cross-chain.pancakeswap.com/gateway/api/")
-        .client(client.newBuilder().apply { if (tor) proxy(App.torKitManager.requireSocksProxy()) }.build())
+        .client(client.newBuilder().apply { if (tor) proxy(App.torKitManager.requirePriceHttpProxy()) }.build())
         .addConverterFactory(GsonConverterFactory.create()).build().create(PancakeCrossChainApi::class.java)
     private val directApi by lazy { api(false) }
 
     suspend fun <T> request(block: suspend (PancakeCrossChainApi) -> T): T {
         val tor = App.torKitManager.isTorEnabled
-        if (tor && App.torKitManager.torStatusFlow.value != TorStatus.Connected) throw RetryableSwapError()
+        if (tor && (App.torKitManager.torStatusFlow.value != TorStatus.Connected ||
+                App.torKitManager.priceTorStatusFlow.value != TorStatus.Connected)) throw RetryableSwapError()
         val result = try {
             block(if (tor) api(true) else directApi)
         } catch (e: CancellationException) { throw e
@@ -50,7 +51,9 @@ internal object PancakeCrossChainNetwork {
             // Network errors can contain credential-bearing custom RPC URLs. Keep them out of route logs.
             throw IllegalStateException("PancakeSwap network request failed")
         }
-        check(tor == App.torKitManager.isTorEnabled && (!tor || App.torKitManager.torStatusFlow.value == TorStatus.Connected))
+        check(tor == App.torKitManager.isTorEnabled &&
+            (!tor || (App.torKitManager.torStatusFlow.value == TorStatus.Connected &&
+                App.torKitManager.priceTorStatusFlow.value == TorStatus.Connected)))
         return result
     }
 

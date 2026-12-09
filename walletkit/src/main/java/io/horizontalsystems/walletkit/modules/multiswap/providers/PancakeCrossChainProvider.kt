@@ -24,6 +24,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.util.concurrent.ConcurrentHashMap
@@ -38,17 +40,38 @@ object PancakeCrossChainProvider : IMultiSwapProvider {
     override val riskLevel = RiskLevel.EXCELLENT
     private val gson = Gson()
     @Volatile private var routes: List<PancakeCrossChainApi.Route> = emptyList()
+    @Volatile private var lastRouteAttemptMillis: Long = 0L
+    private val routesLock = Mutex()
+    private const val ROUTE_RETRY_COOLDOWN_MS = 5_000L
     private const val dummyEvm = "0x1111111111111111111111111111111111111111"
     private const val dummySolana = "6uzPkC5fsHgBwZLjpDjMgryfnioXo6uGEbMbEGVNk2GR"
 
     override suspend fun start() {
-        routes = emptyList()
-        routes = PancakeCrossChainNetwork.request { it.routes() }.routes.filter {
-            it.originChainId != PancakeNetworks.SOLANA && it.destinationChainId != PancakeNetworks.SOLANA &&
-                PancakeNetworks.ids.containsValue(it.originChainId) && PancakeNetworks.ids.containsValue(it.destinationChainId)
-        }.onEach {
-            require(it.originChainId != it.destinationChainId)
-            PancakeCrossChainTransaction.address(it.originToken); PancakeCrossChainTransaction.address(it.destinationToken)
+        loadRoutes(force = true)
+    }
+
+    private suspend fun loadRoutes(force: Boolean) {
+        if (!force && routes.isNotEmpty()) return
+        routesLock.withLock {
+            if (!force && routes.isNotEmpty()) return
+            val now = System.currentTimeMillis()
+            if (!force && now - lastRouteAttemptMillis < ROUTE_RETRY_COOLDOWN_MS) return
+            lastRouteAttemptMillis = now
+            val fresh = try {
+                PancakeCrossChainNetwork.request { it.routes() }.routes.filter {
+                    it.originChainId != PancakeNetworks.SOLANA && it.destinationChainId != PancakeNetworks.SOLANA &&
+                        PancakeNetworks.ids.containsValue(it.originChainId) && PancakeNetworks.ids.containsValue(it.destinationChainId)
+                }.onEach {
+                    require(it.originChainId != it.destinationChainId)
+                    PancakeCrossChainTransaction.address(it.originToken); PancakeCrossChainTransaction.address(it.destinationToken)
+                }
+            } catch (e: RetryableSwapError) {
+                // Tor was still connecting; allow an immediate retry once it is up.
+                lastRouteAttemptMillis = 0L
+                throw e
+            }
+            // Keep previously loaded routes intact if a refresh fails; atomically swap once validated.
+            routes = fresh
         }
     }
 
@@ -59,7 +82,8 @@ object PancakeCrossChainProvider : IMultiSwapProvider {
         val destination = PancakeNetworks.ids[tokenTo.blockchainType] ?: return false
         if (origin == destination || tokenFrom.currency == null || tokenTo.currency == null) return false
         if (origin == PancakeNetworks.SOLANA || destination == PancakeNetworks.SOLANA) return true
-        return routes.any { it.originChainId == origin && it.destinationChainId == destination }
+        // If start() ran before Tor/internet connected, allow quoting so loadRoutes() can recover on demand.
+        return routes.isEmpty() || routes.any { it.originChainId == origin && it.destinationChainId == destination }
     }
 
     override suspend fun fetchQuote(tokenIn: Token, tokenOut: Token, amountIn: BigDecimal): SwapQuote {
@@ -193,12 +217,17 @@ object PancakeCrossChainProvider : IMultiSwapProvider {
                 }) }
             return NonEvmPlan(PancakeNonEvmQuote.parse(response, origin, destination, input.currency!!, output.currency!!, raw, bps), bps)
         }
+        loadRoutes(force = false)
+        val currentRoutes = routes
+        require(currentRoutes.any { it.originChainId == origin && it.destinationChainId == destination }) {
+            "PancakeSwap bridge route is unavailable"
+        }
         val rpcs = ConcurrentHashMap<Long, PancakeCrossChainNetwork.Rpc>()
         val decimals = ConcurrentHashMap<Pair<Long, String>, Int>().apply {
             put(origin to input.currency!!.lowercase(), input.decimals)
             put(destination to output.currency!!.lowercase(), output.decimals)
         }
-        val planner = PancakeEvmPlanner(routes,
+        val planner = PancakeEvmPlanner(currentRoutes,
             { chain, from, to, value -> ammQuote(chain, from, to, value, rpcs) },
             { fromChain, toChain, from, to, value, body -> PancakeCrossChainNetwork.request {
                 it.quote(fromChain, toChain, from, to, value.toString(), body)
@@ -280,10 +309,29 @@ object PancakeCrossChainProvider : IMultiSwapProvider {
         val type = if (origin == PancakeNetworks.SOLANA || destination == PancakeNetworks.SOLANA) "NON-EVM" else "EVM"
         val response = PancakeCrossChainNetwork.request { it.rawStatus(PancakeNetworks.apiName(origin), hash, type) }
         val parsed = gson.fromJson(response, PancakeBridgeStatus::class.java)
+        val minOutRaw = PancakeCrossChainTransaction.rawAmount(requireNotNull(record.amountOutMin).toBigDecimal(), tokenOut.decimals)
         val status = parsed.validatedStatus(hash, origin, destination, input, output,
             PancakeCrossChainTransaction.rawAmount(record.amountIn.toBigDecimal(), tokenIn.decimals),
-            PancakeCrossChainTransaction.rawAmount(requireNotNull(record.amountOutMin).toBigDecimal(), tokenOut.decimals)) ?: return null
-        return status to parsed.outboundHash
+            minOutRaw) ?: return null
+        return when {
+            status == SwapStatus.Completed && destination != PancakeNetworks.SOLANA && parsed.outboundHash != null -> {
+                val destReceipt = PancakeCrossChainNetwork.Rpc(destination).receipt(parsed.outboundHash!!)
+                val verified = PancakeBridgeStatus.verifyEvmDestinationReceipt(
+                    receipt = destReceipt,
+                    expectedHash = parsed.outboundHash!!,
+                    outputToken = output,
+                    recipient = record.recipientAddress ?: record.sourceAddress,
+                    minimumOutput = minOutRaw,
+                )
+                verified to parsed.outboundHash
+            }
+            status == SwapStatus.Refunded && origin != PancakeNetworks.SOLANA && parsed.refundHash != null -> {
+                val refundReceipt = PancakeCrossChainNetwork.Rpc(origin).receipt(parsed.refundHash!!)
+                val verified = PancakeBridgeStatus.verifyEvmRefundReceipt(refundReceipt, parsed.refundHash!!)
+                verified to parsed.refundHash
+            }
+            else -> status to parsed.outboundHash
+        }
     }
 
     private val Token.currency: String?
