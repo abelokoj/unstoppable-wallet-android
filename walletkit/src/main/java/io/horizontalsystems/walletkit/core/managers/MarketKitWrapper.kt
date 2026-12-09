@@ -17,10 +17,13 @@ import io.horizontalsystems.marketkit.models.Stock
 import io.horizontalsystems.marketkit.models.TokenQuery
 import io.horizontalsystems.marketkit.models.Vault
 import io.horizontalsystems.subscriptions.core.UserSubscriptionManager
+import io.horizontalsystems.walletkit.core.managers.unlistedprice.UnlistedTokenPriceManager
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onStart
 import retrofit2.HttpException
 import retrofit2.Response
 import java.math.BigDecimal
@@ -33,6 +36,9 @@ class MarketKitWrapper(
     newsApiKey: String,
 ) {
     val userSubscriptionManager = UserSubscriptionManager
+
+    @Volatile
+    var unlistedTokenPriceManager: UnlistedTokenPriceManager? = null
 
     private val marketKit: MarketKit by lazy {
         MarketKit.getInstance(
@@ -155,42 +161,78 @@ class MarketKitWrapper(
     fun refreshCoinPrices(currencyCode: String) {
         NgnRateManager.ensureFresh()
         marketKit.refreshCoinPrices(marketCurrency(currencyCode))
+        unlistedTokenPriceManager?.refresh()
     }
 
     fun coinPrice(coinUid: String, currencyCode: String): CoinPrice? {
-        if (coinUid.isCustomCoin) return null
+        if (coinUid.isCustomCoin) {
+            NgnRateManager.ensureFresh()
+            return unlistedTokenPriceManager?.getCachedCoinPrice(coinUid, currencyCode)
+        }
         NgnRateManager.ensureFresh()
         return marketKit.coinPrice(coinUid, marketCurrency(currencyCode))
             ?.toDisplayCurrency(currencyCode)
     }
 
     fun coinPriceMap(coinUids: List<String>, currencyCode: String): Map<String, CoinPrice> {
-        val coinUidsNoCustom = coinUids.removeCustomCoins()
-        return when {
-            coinUidsNoCustom.isEmpty() -> mapOf()
-            else -> {
-                NgnRateManager.ensureFresh()
-                marketKit.coinPriceMap(coinUidsNoCustom, marketCurrency(currencyCode))
-                    .mapValues { it.value.toDisplayCurrency(currencyCode) }
+        val (customCoinUids, coinUidsNoCustom) = coinUids.partition { it.isCustomCoin }
+        NgnRateManager.ensureFresh()
+        val cataloguePrices = if (coinUidsNoCustom.isEmpty()) {
+            emptyMap()
+        } else {
+            marketKit.coinPriceMap(coinUidsNoCustom, marketCurrency(currencyCode))
+                .mapValues { it.value.toDisplayCurrency(currencyCode) }
+        }
+        val customManager = unlistedTokenPriceManager
+        val customPrices = if (customCoinUids.isEmpty() || customManager == null) {
+            emptyMap()
+        } else {
+            buildMap {
+                customCoinUids.forEach { uid ->
+                    customManager.getCachedCoinPrice(uid, currencyCode)?.let { put(uid, it) }
+                }
             }
         }
+        return cataloguePrices + customPrices
     }
 
     fun coinPriceObservable(tag: String, coinUid: String, currencyCode: String): Flow<CoinPrice> {
-        if (coinUid.isCustomCoin) return neverFlow()
+        if (coinUid.isCustomCoin) {
+            NgnRateManager.ensureFresh()
+            return unlistedTokenPriceManager?.coinPriceFlow(coinUid, currencyCode) ?: neverFlow()
+        }
         NgnRateManager.ensureFresh()
         return marketKit.coinPriceObservable(tag, coinUid, marketCurrency(currencyCode))
             .map { it.toDisplayCurrency(currencyCode) }
     }
 
     fun coinPriceMapObservable(tag: String, coinUids: List<String>, currencyCode: String): Flow<Map<String, CoinPrice>> {
-        val coinUidsNoCustom = coinUids.removeCustomCoins()
+        val (customCoinUids, coinUidsNoCustom) = coinUids.partition { it.isCustomCoin }
+        val customManager = unlistedTokenPriceManager
+        NgnRateManager.ensureFresh()
         return when {
-            coinUidsNoCustom.isEmpty() -> neverFlow()
+            coinUidsNoCustom.isEmpty() && customCoinUids.isEmpty() -> neverFlow()
+            customCoinUids.isEmpty() || customManager == null -> {
+                if (coinUidsNoCustom.isEmpty()) {
+                    neverFlow()
+                } else {
+                    marketKit.coinPriceMapObservable(tag, coinUidsNoCustom, marketCurrency(currencyCode))
+                        .map { prices -> prices.mapValues { it.value.toDisplayCurrency(currencyCode) } }
+                }
+            }
+            coinUidsNoCustom.isEmpty() -> {
+                customManager.coinPriceMapFlow(customCoinUids, currencyCode)
+            }
             else -> {
-                NgnRateManager.ensureFresh()
-                marketKit.coinPriceMapObservable(tag, coinUidsNoCustom, marketCurrency(currencyCode))
+                val initialCatalogue = marketKit.coinPriceMap(coinUidsNoCustom, marketCurrency(currencyCode))
+                    .mapValues { it.value.toDisplayCurrency(currencyCode) }
+                val catalogueFlow = marketKit.coinPriceMapObservable(tag, coinUidsNoCustom, marketCurrency(currencyCode))
                     .map { prices -> prices.mapValues { it.value.toDisplayCurrency(currencyCode) } }
+                    .onStart { emit(initialCatalogue) }
+                val customFlow = customManager.coinPriceMapFlow(customCoinUids, currencyCode)
+                combine(catalogueFlow, customFlow) { catalogue, custom ->
+                    catalogue + custom
+                }
             }
         }
     }

@@ -34,6 +34,8 @@ import io.horizontalsystems.walletkit.modules.roi.PerformanceCoin
 import io.horizontalsystems.walletkit.modules.settings.appearance.AppIcon
 import io.horizontalsystems.walletkit.modules.settings.appearance.AppFont
 import io.horizontalsystems.walletkit.modules.settings.appearance.AppFontSize
+import io.horizontalsystems.walletkit.core.managers.unlistedprice.UnlistedPriceTorMode
+import io.horizontalsystems.walletkit.core.managers.unlistedprice.UnlistedTokenPriceRoute
 import io.horizontalsystems.walletkit.modules.settings.appearance.PriceChangeInterval
 import io.horizontalsystems.walletkit.modules.settings.privacy.tor.TorStatus
 import io.horizontalsystems.walletkit.modules.settings.security.autolock.AutoLockInterval
@@ -152,6 +154,10 @@ interface ILocalStorage {
 
     var priceChangeInterval: PriceChangeInterval
     val priceChangeIntervalFlow: StateFlow<PriceChangeInterval>
+    var unlistedTokenPriceRoute: UnlistedTokenPriceRoute
+    val unlistedTokenPriceRouteFlow: StateFlow<UnlistedTokenPriceRoute>
+    var unlistedPriceTorMode: UnlistedPriceTorMode
+    val unlistedPriceTorModeFlow: StateFlow<UnlistedPriceTorMode>
     var donateUsLastShownDate: Long?
     var lastMigrationVersion: Int?
 
@@ -582,10 +588,18 @@ interface ITorManager {
     fun setTorAsDisabled()
     val isTorEnabled: Boolean
     val torStatusFlow: StateFlow<TorStatus>
+    // Status of Tor available for unlisted token price lookups (full-wallet Tor or on-demand auxiliary Tor)
+    val priceTorStatusFlow: StateFlow<TorStatus>
     // Bootstrap percentage while Tor starts; null once it is up, or while it only reconnects
     val bootstrapProgressFlow: StateFlow<Int?>
     // New requests get new circuits, so a request failing on its exit can leave through another
     suspend fun newCircuits()
+    // Starts Tor solely for unlisted token price HTTP tunneling without changing global proxy settings
+    fun ensureAuxiliaryTorStarted()
+    // Stops auxiliary price Tor if full-wallet Tor is disabled
+    fun stopAuxiliaryTor()
+    // Explicit Tor HTTP CONNECT proxy (remote DNS, isolated streams), or null when unavailable
+    fun priceHttpProxy(): java.net.Proxy?
 }
 
 interface IRateAppManager {

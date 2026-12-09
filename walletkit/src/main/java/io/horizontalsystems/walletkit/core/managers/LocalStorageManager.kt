@@ -27,6 +27,8 @@ import io.horizontalsystems.walletkit.modules.roi.PerformanceCoin
 import io.horizontalsystems.walletkit.modules.settings.appearance.AppIcon
 import io.horizontalsystems.walletkit.modules.settings.appearance.AppFont
 import io.horizontalsystems.walletkit.modules.settings.appearance.AppFontSize
+import io.horizontalsystems.walletkit.core.managers.unlistedprice.UnlistedPriceTorMode
+import io.horizontalsystems.walletkit.core.managers.unlistedprice.UnlistedTokenPriceRoute
 import io.horizontalsystems.walletkit.modules.settings.appearance.PriceChangeInterval
 import io.horizontalsystems.walletkit.modules.settings.security.autolock.AutoLockInterval
 import io.horizontalsystems.walletkit.modules.theme.ThemeType
@@ -103,6 +105,8 @@ class LocalStorageManager(
     private val RBF_ENABLED = "rbf_enabled"
     private val STATS_SYNC_TIME = "stats_sync_time"
     private val PRICE_CHANGE_INTERVAL = "price_change_interval"
+    private val UNLISTED_TOKEN_PRICE_ROUTE = "unlisted_token_price_route"
+    private val UNLISTED_PRICE_TOR_MODE = "unlisted_price_tor_mode"
     private val UI_STATS_ENABLED = "ui_stats_enabled"
     private val LAST_MIGRATION_VERSION = "last_migration_version"
     private val ENABLED_PAID_ACTIONS = "enabled_paid_actions"
@@ -766,6 +770,24 @@ class LocalStorageManager(
         }
 
     override val priceChangeIntervalFlow = MutableStateFlow(priceChangeInterval)
+
+    override var unlistedTokenPriceRoute: UnlistedTokenPriceRoute
+        get() = UnlistedTokenPriceRoute.fromRaw(preferences.getString(UNLISTED_TOKEN_PRICE_ROUTE, null))
+        set(value) {
+            preferences.edit().putString(UNLISTED_TOKEN_PRICE_ROUTE, value.raw).apply()
+            unlistedTokenPriceRouteFlow.update { value }
+        }
+
+    override val unlistedTokenPriceRouteFlow = MutableStateFlow(unlistedTokenPriceRoute)
+
+    override var unlistedPriceTorMode: UnlistedPriceTorMode
+        get() = UnlistedPriceTorMode.fromRaw(preferences.getString(UNLISTED_PRICE_TOR_MODE, null))
+        set(value) {
+            preferences.edit().putString(UNLISTED_PRICE_TOR_MODE, value.raw).apply()
+            unlistedPriceTorModeFlow.update { value }
+        }
+
+    override val unlistedPriceTorModeFlow = MutableStateFlow(unlistedPriceTorMode)
 
     override var uiStatsEnabled: Boolean?
         get() = when {

@@ -13,12 +13,16 @@ class TorSocksProxyTest {
     private class Tor : ITorManager {
         override var isTorEnabled = true
         override val torStatusFlow = MutableStateFlow(TorStatus.Connected)
+        override val priceTorStatusFlow = MutableStateFlow(TorStatus.Connected)
         override val bootstrapProgressFlow = MutableStateFlow<Int?>(null)
         override fun start() = Unit
         override suspend fun stop() = true
         override fun setTorAsEnabled() { isTorEnabled = true }
         override fun setTorAsDisabled() { isTorEnabled = false }
         override suspend fun newCircuits() = Unit
+        override fun ensureAuxiliaryTorStarted() = Unit
+        override fun stopAuxiliaryTor() = Unit
+        override fun priceHttpProxy(): Proxy? = null
     }
 
     private fun withProperties(block: () -> Unit) {

@@ -4,6 +4,8 @@ Build the F-Droid distribution only. Use `:app:assembleFdroidDebug` for developm
 
 The local Gradle user configuration already enables the build cache and configuration cache. Preserve the checkout's build outputs as well: switching historical versions in the active checkout or creating a new checkout can still require Kotlin/KSP compilation and dex assembly. Keep historical installer repairs separate from the active development checkout.
 
+Save all local installer copies and `.sha256` sidecars to `C:\dev\installers\OpenSwap\` (since OpenSwap is F-Droid-only and the folder already names the app, keep filenames short: `openswap-<version>-<build>[-<tag>].apk` for the signed release and `openswap-<version>-<build>[-<tag>]-dev.apk` for debug).
+
 For repeated local development, reuse the Gradle background process and a consistent memory profile. The command below uses two workers and a shared 5 GB Gradle/Kotlin heap, matching the current F-Droid build profile. Avoid the repository's combined 8 GB Gradle and 8 GB Kotlin defaults on a 16 GB host.
 
 ```powershell

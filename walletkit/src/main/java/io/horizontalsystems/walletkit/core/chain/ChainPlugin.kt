@@ -50,6 +50,12 @@ interface ChainPlugin {
     /** Optional public token supply, using the selected network provider. */
     suspend fun tokenTotalSupply(token: Token): BigDecimal? = null
 
+    /** Optional read-only on-chain DEX spot USD price for an unlisted token, using the selected network provider. */
+    suspend fun onChainTokenUsdPrice(
+        token: Token,
+        nativeUsdPrice: BigDecimal?,
+    ): io.horizontalsystems.walletkit.core.managers.unlistedprice.UnlistedTokenPriceResult? = null
+
     fun swapProviders(): List<io.horizontalsystems.walletkit.modules.multiswap.providers.IMultiSwapProvider> = emptyList()
 
     /**
