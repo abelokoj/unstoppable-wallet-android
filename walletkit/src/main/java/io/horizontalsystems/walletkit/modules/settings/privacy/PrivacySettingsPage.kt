@@ -39,6 +39,10 @@ import io.horizontalsystems.walletkit.ui.compose.components.body_leah
 import io.horizontalsystems.walletkit.ui.compose.components.cell.SectionUniversalLawrence
 import io.horizontalsystems.walletkit.ui.helpers.LinkHelper
 import io.horizontalsystems.walletkit.uiv3.components.HSScaffold
+import io.horizontalsystems.walletkit.uiv3.components.cell.CellMiddleInfo
+import io.horizontalsystems.walletkit.uiv3.components.cell.CellPrimary
+import io.horizontalsystems.walletkit.uiv3.components.cell.CellRightNavigation
+import io.horizontalsystems.walletkit.uiv3.components.cell.hs
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -120,6 +124,19 @@ fun PrivacyScreen(
 
             VSpacer(12.dp)
             SectionUniversalLawrence {
+                UnlistedTokenPricesBlock(
+                    routeTitle = stringResource(uiState.unlistedTokenPriceRoute.titleRes),
+                    onClick = {
+                        navigation.slideFromRight(UnlistedTokenPriceSettingsPage)
+                    }
+                )
+            }
+            InfoText(
+                text = stringResource(R.string.Privacy_UnlistedTokenPrices_Description),
+            )
+
+            VSpacer(12.dp)
+            SectionUniversalLawrence {
                 NymVpnBlock(
                     onClick = {
                         LinkHelper.openLinkInAppBrowser(context, viewModel.nymVpnLink)
@@ -161,6 +178,33 @@ fun ShareUiDataBlock(
             )
         },
         onClick = { onCheckedChange.invoke(!checked) }
+    )
+}
+
+@Composable
+private fun UnlistedTokenPricesBlock(
+    routeTitle: String,
+    onClick: () -> Unit,
+) {
+    CellPrimary(
+        left = {
+            Icon(
+                modifier = Modifier.size(24.dp),
+                painter = painterResource(R.drawable.ic_balance_chart_24),
+                tint = ComposeAppTheme.colors.grey,
+                contentDescription = null,
+            )
+        },
+        middle = {
+            CellMiddleInfo(
+                title = stringResource(R.string.Privacy_UnlistedTokenPrices).hs,
+                subtitle = routeTitle.hs,
+            )
+        },
+        right = {
+            CellRightNavigation()
+        },
+        onClick = onClick,
     )
 }
 

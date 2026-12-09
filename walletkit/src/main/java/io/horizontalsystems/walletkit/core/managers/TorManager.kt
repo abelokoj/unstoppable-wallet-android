@@ -29,6 +29,8 @@ import org.torproject.jni.TorService
 import timber.log.Timber
 import java.io.File
 import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.util.concurrent.Executors
 
 /**
@@ -50,8 +52,15 @@ class TorManager(
     private val logger = AppLogger("tor status")
     private val _torStatusFlow = MutableStateFlow(TorStatus.Closed)
     override val torStatusFlow: StateFlow<TorStatus> = _torStatusFlow.asStateFlow()
+    private val _priceTorStatusFlow = MutableStateFlow(TorStatus.Closed)
+    override val priceTorStatusFlow: StateFlow<TorStatus> = _priceTorStatusFlow.asStateFlow()
     private val _bootstrapProgressFlow = MutableStateFlow<Int?>(null)
     override val bootstrapProgressFlow: StateFlow<Int?> = _bootstrapProgressFlow.asStateFlow()
+
+    @Volatile
+    private var httpTunnelPort: Int? = null
+    private var auxiliaryMode = false
+    private var lifecycleObserversRegistered = false
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
@@ -99,15 +108,74 @@ class TorManager(
     init {
         deleteLegacyFiles()
         if (localStorage.torEnabled) {
-            ContextCompat.registerReceiver(
-                context,
-                statusReceiver,
-                IntentFilter(TorService.ACTION_STATUS),
-                ContextCompat.RECEIVER_NOT_EXPORTED
-            )
+            registerLifecycleObservers()
             start()
-            observeAppState()
-            observeNetworkChanges()
+        }
+    }
+
+    @Synchronized
+    private fun registerLifecycleObservers() {
+        if (lifecycleObserversRegistered) return
+        lifecycleObserversRegistered = true
+        ContextCompat.registerReceiver(
+            context,
+            statusReceiver,
+            IntentFilter(TorService.ACTION_STATUS),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        observeAppState()
+        observeNetworkChanges()
+    }
+
+    override fun priceHttpProxy(): Proxy? {
+        if (_priceTorStatusFlow.value != TorStatus.Connected) return null
+        val port = httpTunnelPort ?: return null
+        if (port !in 2..65535) return null
+        return Proxy(Proxy.Type.HTTP, InetSocketAddress(LOCALHOST, port))
+    }
+
+    override fun ensureAuxiliaryTorStarted() {
+        if (localStorage.torEnabled) return
+        registerLifecycleObservers()
+        executor.execute {
+            if (localStorage.torEnabled) return@execute
+            if (auxiliaryMode && (_priceTorStatusFlow.value == TorStatus.Connected || _priceTorStatusFlow.value == TorStatus.Connecting)) {
+                return@execute
+            }
+            auxiliaryMode = true
+            stopping = false
+            httpTunnelPort = null
+            _priceTorStatusFlow.value = TorStatus.Connecting
+            val control = service?.torControlConnection
+            if (control != null && !torExited) {
+                reconnect(control, reset = true)
+                return@execute
+            }
+            if (bound) {
+                context.unbindService(serviceConnection)
+                bound = false
+                service = null
+            }
+            torExited = false
+            writeTorrc()
+            bound = context.bindService(Intent(context, TorService::class.java), serviceConnection, Context.BIND_AUTO_CREATE)
+            if (!bound) fail("Cannot bind Tor service for unlisted token prices")
+        }
+    }
+
+    override fun stopAuxiliaryTor() {
+        if (localStorage.torEnabled) return
+        executor.execute {
+            if (localStorage.torEnabled || !auxiliaryMode) return@execute
+            stopping = true
+            auxiliaryMode = false
+            httpTunnelPort = null
+            if (bound) {
+                context.unbindService(serviceConnection)
+                bound = false
+            }
+            service = null
+            _priceTorStatusFlow.value = TorStatus.Closed
         }
     }
 
@@ -125,10 +193,15 @@ class TorManager(
     }
 
     override fun start() {
+        registerLifecycleObservers()
         blockProxy()
+        httpTunnelPort = null
         _torStatusFlow.value = TorStatus.Connecting
+        _priceTorStatusFlow.value = TorStatus.Connecting
 
         executor.execute {
+            auxiliaryMode = false
+            stopping = false
             val control = service?.torControlConnection
             if (control != null && !torExited) {
                 // Tor is still running after a failure, so it only needs to reconnect
@@ -152,6 +225,8 @@ class TorManager(
     override suspend fun stop(): Boolean = withContext(Dispatchers.IO) {
         executor.submit {
             stopping = true
+            auxiliaryMode = false
+            httpTunnelPort = null
             clearProxy()
             if (bound) {
                 // The service shuts Tor down when it is destroyed
@@ -160,6 +235,7 @@ class TorManager(
             }
             service = null
             _torStatusFlow.value = TorStatus.Closed
+            _priceTorStatusFlow.value = TorStatus.Closed
         }.get()
         true
     }
@@ -168,7 +244,7 @@ class TorManager(
     // so a kit that failed on one exit keeps failing until its circuit changes
     override suspend fun newCircuits() = withContext(Dispatchers.IO) {
         executor.submit {
-            if (_torStatusFlow.value != TorStatus.Connected) return@submit
+            if (_torStatusFlow.value != TorStatus.Connected && _priceTorStatusFlow.value != TorStatus.Connected) return@submit
             try {
                 service?.torControlConnection?.signal("NEWNYM")
             } catch (e: IOException) {
@@ -191,8 +267,16 @@ class TorManager(
             val bootstrapped = awaitBootstrap(control) && awaitBuiltCircuit(control)
             _bootstrapProgressFlow.value = null
             if (bootstrapped) {
-                enableProxy(socksPort(control))
-                _torStatusFlow.value = TorStatus.Connected
+                val tunnelPort = httpTunnelPort(control)
+                if (localStorage.torEnabled) {
+                    enableProxy(socksPort(control))
+                    httpTunnelPort = tunnelPort
+                    _torStatusFlow.value = TorStatus.Connected
+                    _priceTorStatusFlow.value = TorStatus.Connected
+                } else if (auxiliaryMode) {
+                    httpTunnelPort = tunnelPort
+                    _priceTorStatusFlow.value = TorStatus.Connected
+                }
                 Timber.d("Tor bootstrapped")
             } else {
                 fail("Tor bootstrap timed out")
@@ -206,15 +290,28 @@ class TorManager(
     // Disabling the network closes the SOCKS listener as well and with an "auto" port it reopens
     // on a new one, so the port is read again.
     private fun reconnect(control: TorControlConnection, reset: Boolean) {
-        blockProxy()
-        _torStatusFlow.value = TorStatus.Connecting
+        val fullWallet = localStorage.torEnabled
+        if (fullWallet) {
+            blockProxy()
+            _torStatusFlow.value = TorStatus.Connecting
+        }
+        httpTunnelPort = null
+        _priceTorStatusFlow.value = TorStatus.Connecting
 
         try {
             if (reset) control.setConf("DisableNetwork", "1")
             control.setConf("DisableNetwork", "0")
             if (awaitBuiltCircuit(control)) {
-                enableProxy(socksPort(control))
-                _torStatusFlow.value = TorStatus.Connected
+                val tunnelPort = httpTunnelPort(control)
+                if (fullWallet) {
+                    enableProxy(socksPort(control))
+                    httpTunnelPort = tunnelPort
+                    _torStatusFlow.value = TorStatus.Connected
+                    _priceTorStatusFlow.value = TorStatus.Connected
+                } else if (auxiliaryMode) {
+                    httpTunnelPort = tunnelPort
+                    _priceTorStatusFlow.value = TorStatus.Connected
+                }
                 Timber.d("Tor reconnected")
             } else {
                 fail("Tor did not reconnect")
@@ -227,8 +324,14 @@ class TorManager(
     private fun fail(reason: String) {
         Timber.w(reason)
         _bootstrapProgressFlow.value = null
-        blockProxy()
-        _torStatusFlow.value = TorStatus.Failed
+        httpTunnelPort = null
+        if (localStorage.torEnabled) {
+            blockProxy()
+            _torStatusFlow.value = TorStatus.Failed
+        }
+        if (localStorage.torEnabled || auxiliaryMode) {
+            _priceTorStatusFlow.value = TorStatus.Failed
+        }
     }
 
     // Android cuts network access for apps in the background, Tor included, while Tor keeps its
@@ -250,11 +353,15 @@ class TorManager(
 
     private fun sleep() {
         // A Tor still starting up is left alone; its bootstrap decides its state
-        if (asleep || _torStatusFlow.value != TorStatus.Connected) return
+        val activeStatus = if (localStorage.torEnabled) _torStatusFlow.value else _priceTorStatusFlow.value
+        if (asleep || activeStatus != TorStatus.Connected) return
         val control = service?.torControlConnection ?: return
 
         asleep = true
-        blockProxy()
+        httpTunnelPort = null
+        if (localStorage.torEnabled) {
+            blockProxy()
+        }
         try {
             control.setConf("DisableNetwork", "1")
         } catch (e: IOException) {
@@ -265,6 +372,7 @@ class TorManager(
     private fun wake() {
         if (!asleep) return
         asleep = false
+        if (!localStorage.torEnabled && !auxiliaryMode) return
         val control = service?.torControlConnection ?: return fail("Tor is gone after sleep")
         reconnect(control, reset = false)
     }
@@ -285,7 +393,8 @@ class TorManager(
         currentNetwork = network
         if (previous == null || previous == network || asleep) return
 
-        when (_torStatusFlow.value) {
+        val activeStatus = if (localStorage.torEnabled) _torStatusFlow.value else _priceTorStatusFlow.value
+        when (activeStatus) {
             TorStatus.Connected -> {
                 val control = service?.torControlConnection ?: return
                 Timber.d("Default network changed, reconnecting Tor")
@@ -294,7 +403,7 @@ class TorManager(
             // A new network is the likeliest fix for a failed Tor, which nothing else retries
             TorStatus.Failed -> {
                 Timber.d("Default network changed, starting failed Tor again")
-                start()
+                if (localStorage.torEnabled) start() else if (auxiliaryMode) ensureAuxiliaryTorStarted()
             }
             else -> Unit
         }
@@ -331,8 +440,14 @@ class TorManager(
     // Tor answers with a quoted "127.0.0.1:43215"
     private fun socksPort(control: TorControlConnection): Int {
         val listeners = control.getInfo("net/listeners/socks")
-        return Regex(":(\\d+)").find(listeners)?.groupValues?.get(1)?.toInt()
+        return parseListenerPort(listeners)
             ?: throw IOException("Tor reported no SOCKS listener: $listeners")
+    }
+
+    private fun httpTunnelPort(control: TorControlConnection): Int {
+        val listeners = control.getInfo("net/listeners/httptunnel")
+        return parseListenerPort(listeners)
+            ?: throw IOException("Tor reported no HTTP tunnel listener: $listeners")
     }
 
     // TorService passes this file with -f, so its options override the defaults it writes
@@ -340,7 +455,7 @@ class TorManager(
         TorService.getTorrc(context).writeText(
             """
             SOCKSPort auto
-            HTTPTunnelPort 0
+            HTTPTunnelPort auto IsolateDestAddr IsolateSOCKSAuth
             DNSPort 0
             TransPort 0
             SafeSocks 0
@@ -388,5 +503,10 @@ class TorManager(
         private const val CONTROL_WAIT_TRIES = 60 // 30 s
         private const val BOOTSTRAP_WAIT_TRIES = 240 // 2 min
         private const val RECONNECT_WAIT_TRIES = 120 // 1 min
+
+        internal fun parseListenerPort(listeners: String): Int? {
+            val port = Regex(":(\\d+)").find(listeners)?.groupValues?.get(1)?.toIntOrNull() ?: return null
+            return port.takeIf { it in 2..65535 }
+        }
     }
 }

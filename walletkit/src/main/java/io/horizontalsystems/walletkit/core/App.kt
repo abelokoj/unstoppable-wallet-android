@@ -56,6 +56,9 @@ import io.horizontalsystems.walletkit.core.managers.ReleaseNotesManager
 import io.horizontalsystems.walletkit.core.managers.RestoreSettingsManager
 import io.horizontalsystems.walletkit.core.managers.SpamManager
 import io.horizontalsystems.marketkit.models.BlockchainType
+import io.horizontalsystems.marketkit.models.TokenQuery
+import io.horizontalsystems.marketkit.models.TokenType
+import io.horizontalsystems.walletkit.core.managers.unlistedprice.UnlistedTokenPriceManager
 import io.horizontalsystems.walletkit.core.managers.SwapTermsManager
 import io.horizontalsystems.walletkit.core.managers.SystemInfoManager
 import io.horizontalsystems.walletkit.core.managers.TermsManager
@@ -186,6 +189,7 @@ abstract class App : CoreApp(), WorkConfiguration.Provider, ImageLoaderFactory {
         lateinit var swapTermsManager: SwapTermsManager
         lateinit var marketFavoritesManager: MarketFavoritesManager
         lateinit var marketKit: MarketKitWrapper
+        lateinit var unlistedTokenPriceManager: UnlistedTokenPriceManager
         lateinit var priceManager: PriceManager
         lateinit var releaseNotesManager: ReleaseNotesManager
         lateinit var donationShowManager: DonationShowManager
@@ -321,6 +325,20 @@ abstract class App : CoreApp(), WorkConfiguration.Provider, ImageLoaderFactory {
         zcashEndpointStorage = ZcashEndpointStorage(appDatabase)
         zcashEndpointManager = ZcashLightWalletEndpointManager(blockchainSettingsStorage, zcashEndpointStorage, marketKit)
         coinManager = CoinManager(marketKit, walletManager, localStorage)
+        unlistedTokenPriceManager = UnlistedTokenPriceManager(
+            localStorage = localStorage,
+            torManager = torKitManager,
+            resolveToken = { query -> coinManager.getToken(query) },
+            resolveNativeUsdPrice = { blockchainType ->
+                val nativeToken = marketKit.token(TokenQuery(blockchainType, TokenType.Native))
+                nativeToken?.let { marketKit.coinPrice(it.coin.uid, "USD")?.value }
+            },
+            resolveUsdToCurrencyRate = UnlistedTokenPriceManager.defaultUsdToCurrencyRateResolver(marketKit),
+            fetchOnChainDexPrice = { token, nativeUsdPrice ->
+                ChainRegistry[token.blockchainType]?.onChainTokenUsdPrice(token, nativeUsdPrice)
+            },
+        )
+        marketKit.unlistedTokenPriceManager = unlistedTokenPriceManager
 
 
 

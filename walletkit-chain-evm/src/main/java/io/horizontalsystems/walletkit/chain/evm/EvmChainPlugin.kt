@@ -18,6 +18,7 @@ import io.horizontalsystems.walletkit.core.chain.ChainPlugin
 import io.horizontalsystems.walletkit.core.managers.EvmKitManagerRegistry
 import io.horizontalsystems.walletkit.core.managers.evmTransactionSource
 import io.horizontalsystems.walletkit.core.managers.RestoreSettings
+import io.horizontalsystems.walletkit.core.managers.unlistedprice.UnlistedTokenPriceResult
 import io.horizontalsystems.walletkit.core.stats.StatPage
 import io.horizontalsystems.walletkit.core.toPrivateKeyBytes
 import io.horizontalsystems.walletkit.core.toRawHexString
@@ -55,6 +56,7 @@ import io.horizontalsystems.walletkit.modules.send.address.EvmAddressValidator
 import io.horizontalsystems.walletkit.modules.transactionInfo.options.SpeedUpCancelType
 import io.horizontalsystems.walletkit.modules.transactionInfo.options.TransactionSpeedUpCancelPage
 import io.horizontalsystems.walletkit.modules.transactions.TransactionSource
+import io.horizontalsystems.walletkit.modules.unlistedprice.EvmOnChainDexPriceService
 import io.horizontalsystems.walletkit.modules.walletconnect.IWCWalletRequestHandler
 import io.horizontalsystems.walletkit.modules.walletconnect.WCWalletRequestHandler
 import io.horizontalsystems.walletkit.modules.walletconnect.handler.IWCHandler
@@ -68,6 +70,7 @@ import io.horizontalsystems.marketkit.models.Blockchain
 import io.horizontalsystems.marketkit.models.BlockchainType
 import io.horizontalsystems.marketkit.models.Token
 import io.horizontalsystems.marketkit.models.TokenType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import java.math.BigDecimal
 import java.math.BigInteger
@@ -90,6 +93,35 @@ class EvmChainPlugin(override val blockchainType: BlockchainType) : ChainPlugin 
             App.evmSyncSourceManager.getHttpSyncSource(blockchainType) == source
         }
         return rpc.evmSupply(address, token.decimals, chainId.toLong())
+    }
+
+    override suspend fun onChainTokenUsdPrice(
+        token: Token,
+        nativeUsdPrice: BigDecimal?,
+    ): UnlistedTokenPriceResult? {
+        val address = (token.type as? TokenType.Eip20)?.address ?: return null
+        require(token.blockchainType == blockchainType)
+        if (!EvmOnChainDexPriceService.isSupported(blockchainType)) return null
+        val source = App.evmSyncSourceManager.getHttpSyncSource(blockchainType) ?: return null
+        val chainId = App.evmBlockchainManager.getChainId(blockchainType) ?: return null
+        val service = EvmOnChainDexPriceService(
+            url = source.uri.toString(),
+            auth = source.auth?.let { okhttp3.Credentials.basic("", it) },
+            sourceUnchanged = { App.evmSyncSourceManager.getHttpSyncSource(blockchainType) == source },
+        )
+        return try {
+            service.fetchUsdPrice(
+                blockchainType = blockchainType,
+                chainId = chainId.toLong(),
+                tokenAddress = address,
+                tokenDecimals = token.decimals,
+                nativeUsdPrice = nativeUsdPrice,
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
     }
 
     override fun approvalAccessService(account: Account): ApprovalAccessService? =
