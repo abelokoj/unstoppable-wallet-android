@@ -3,7 +3,7 @@ package io.horizontalsystems.walletkit.modules.multiswap.providers
 import io.horizontalsystems.walletkit.core.App
 import io.horizontalsystems.walletkit.core.chain.ChainRegistry
 import io.horizontalsystems.walletkit.core.managers.APIClient
-import io.horizontalsystems.walletkit.core.managers.requireSocksProxy
+import io.horizontalsystems.walletkit.core.managers.requirePriceHttpProxy
 import io.horizontalsystems.walletkit.entities.Address
 import io.horizontalsystems.walletkit.modules.multiswap.SwapFinalQuote
 import io.horizontalsystems.walletkit.modules.multiswap.SwapQuote
@@ -45,11 +45,14 @@ object RelayProvider : IMultiSwapProvider {
     private val api: RelayApi
         get() {
             if (!App.torKitManager.isTorEnabled) return directApi
-            if (App.torKitManager.torStatusFlow.value != TorStatus.Connected) {
+            if (App.torKitManager.torStatusFlow.value != TorStatus.Connected ||
+                App.torKitManager.priceTorStatusFlow.value != TorStatus.Connected
+            ) {
                 throw RetryableSwapError()
             }
-            // Tor chooses a new SOCKS port on restart; never retain a client bound to the old port.
-            return APIClient.retrofit("https://api.relay.link", 60, App.torKitManager.requireSocksProxy())
+            // Route through Tor's HTTP tunnel port so DNS resolves remotely inside Tor, and never
+            // retain a client bound to a previous Tor port across restarts.
+            return APIClient.retrofit("https://api.relay.link", 60, App.torKitManager.requirePriceHttpProxy())
                 .create(RelayApi::class.java)
         }
 
