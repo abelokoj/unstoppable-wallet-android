@@ -110,7 +110,7 @@ internal fun BasicTokenInfoScreen(token: Token, navigation: HSNavigation) {
                                 Spacer(Modifier.height(4.dp))
                                 val selectedLabel = stringResource(priceRoute.titleRes)
                                 val displayLabel = if (resolvedRoute != null && resolvedRoute != priceRoute) {
-                                    "$selectedLabel · ${stringResource(resolvedRoute.titleRes)}"
+                                    "$selectedLabel | ${stringResource(resolvedRoute.titleRes)}"
                                 } else {
                                     selectedLabel
                                 }
