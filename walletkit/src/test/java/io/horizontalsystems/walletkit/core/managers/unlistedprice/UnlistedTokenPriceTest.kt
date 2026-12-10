@@ -931,4 +931,99 @@ class UnlistedTokenPriceTest {
             assertNull("Expected null for '$invalid'", TorManager.parseListenerPort(invalid))
         }
     }
+
+    // -------------------------------------------------------------------------
+    // 7. Reactive NGN FX conversion for unlisted tokens
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun `unlisted token NGN flows emit converted price as soon as NGN FX rate arrives`() = runBlocking {
+        val settings = FakeSettingsHolder(
+            initialRoute = UnlistedTokenPriceRoute.OnChainDex,
+            initialTorMode = UnlistedPriceTorMode.OnDemand,
+        )
+        val tor = FakeTorManager(isTorEnabled = false)
+        val ngnRateFlow = MutableStateFlow<BigDecimal?>(null)
+        val eurRateFlow = MutableStateFlow<BigDecimal?>(null)
+        val bscQuery = TokenQuery(
+            BlockchainType.BinanceSmartChain,
+            TokenType.Eip20("0x6ec90334d89dbdc89e08a133271be3d104128edb"),
+        )
+        val customUid = bscQuery.customCoinUid
+
+        val manager = UnlistedTokenPriceManager(
+            localStorage = settings.storage,
+            torManager = tor,
+            resolveToken = { testToken(it) },
+            resolveNativeUsdPrice = { BigDecimal("600") },
+            resolveUsdToCurrencyRate = { code ->
+                when {
+                    code.equals("NGN", ignoreCase = true) -> ngnRateFlow.value
+                    code.equals("EUR", ignoreCase = true) -> eurRateFlow.value
+                    else -> BigDecimal.ONE
+                }
+            },
+            fetchOnChainDexPrice = { _, _ ->
+                UnlistedTokenPriceResult(
+                    usdPrice = BigDecimal("0.00001"),
+                    route = UnlistedTokenPriceRoute.OnChainDex,
+                )
+            },
+            observeUsdToCurrencyRate = { code ->
+                when {
+                    code.equals("NGN", ignoreCase = true) -> ngnRateFlow
+                    code.equals("EUR", ignoreCase = true) -> eurRateFlow
+                    else -> MutableStateFlow(BigDecimal.ONE)
+                }
+            },
+            torRequestJitterMs = { 0L },
+            dispatcher = Dispatchers.Default,
+        )
+
+        try {
+            // Wait for USD price to load while NGN and EUR FX rates are still null
+            withTimeout(3_000) {
+                manager.requestPrice(customUid)
+                manager.pricesFlow.first { it.containsKey(customUid) }
+            }
+            assertNull(manager.getCachedCoinPrice(customUid, "NGN"))
+            assertNull(manager.getCachedCoinPrice(customUid, "EUR"))
+
+            val collectedNgn = mutableListOf<Map<String, io.horizontalsystems.marketkit.models.CoinPrice>>()
+            val collector = launch(Dispatchers.Default) {
+                manager.coinPriceMapFlow(listOf(customUid), "NGN").collect { map ->
+                    collectedNgn.add(map)
+                }
+            }
+
+            // Deliver NGN and EUR FX rates asynchronously
+            delay(50)
+            ngnRateFlow.value = BigDecimal("1400")
+            eurRateFlow.value = BigDecimal("0.92")
+
+            val convertedNgn = withTimeout(3_000) {
+                manager.coinPriceMapFlow(listOf(customUid), "NGN").first { it.containsKey(customUid) }
+            }
+            val ngnPrice = convertedNgn[customUid]
+            assertNotNull(ngnPrice)
+            assertEquals("NGN", ngnPrice!!.currencyCode)
+            assertEquals(0, BigDecimal("0.014").compareTo(ngnPrice.value))
+
+            val convertedEur = withTimeout(3_000) {
+                manager.coinPriceFlow(customUid, "EUR").first()
+            }
+            assertEquals("EUR", convertedEur.currencyCode)
+            assertEquals(0, BigDecimal("0.0000092").compareTo(convertedEur.value))
+
+            // Verify existing collector also received the reactive NGN emission without re-fetching
+            withTimeout(3_000) {
+                while (collectedNgn.none { it.containsKey(customUid) }) {
+                    delay(10)
+                }
+            }
+            collector.cancel()
+        } finally {
+            manager.clear()
+        }
+    }
 }

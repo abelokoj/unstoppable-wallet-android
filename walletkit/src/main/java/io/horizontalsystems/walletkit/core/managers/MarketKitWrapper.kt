@@ -22,12 +22,14 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import retrofit2.HttpException
 import retrofit2.Response
 import java.math.BigDecimal
-import kotlinx.coroutines.flow.map
 
 class MarketKitWrapper(
     context: Context,
@@ -141,47 +143,83 @@ class MarketKitWrapper(
 
     private fun List<String>.removeCustomCoins(): List<String> = filterNot { it.isCustomCoin }
 
-    // NGN conversion - marketkit has no NGN, so request the source currency and scale.
+    // NGN conversion - marketkit has no NGN, so request USD and scale with NgnRateManager.
+    // Never return unconverted USD values labeled as NGN when the FX rate has not loaded yet.
 
     private fun marketCurrency(currencyCode: String): String =
-        NgnRateManager.sourceCurrency(currencyCode) ?: currencyCode
+        NgnRateManager.sourceCurrency(currencyCode)
 
-    private fun CoinPrice.toDisplayCurrency(currencyCode: String): CoinPrice {
+    private fun CoinPrice.toDisplayCurrencyOrNull(
+        currencyCode: String,
+        ngnRate: BigDecimal? = NgnRateManager.currentRate,
+    ): CoinPrice? {
         if (!NgnRateManager.handles(currencyCode)) return this
-        val rate = NgnRateManager.currentRate ?: return this
+        val rate = ngnRate ?: return null
         return copy(currencyCode = currencyCode, value = value * rate)
     }
 
     private fun scaleHistorical(value: BigDecimal?, currencyCode: String): BigDecimal? {
         if (value == null || !NgnRateManager.handles(currencyCode)) return value
-        val rate = NgnRateManager.currentRate ?: return value
+        val rate = NgnRateManager.currentRate ?: return null
         return value * rate
     }
 
+    private fun cataloguePriceMapFlow(
+        tag: String,
+        coinUidsNoCustom: List<String>,
+        currencyCode: String,
+    ): Flow<Map<String, CoinPrice>> {
+        val sourceCurrency = marketCurrency(currencyCode)
+        val rawFlow = marketKit.coinPriceMapObservable(tag, coinUidsNoCustom, sourceCurrency)
+            .onStart { emit(marketKit.coinPriceMap(coinUidsNoCustom, sourceCurrency)) }
+        if (!NgnRateManager.handles(currencyCode)) {
+            return rawFlow
+        }
+        return combine(rawFlow, NgnRateManager.rateFlow) { usdPrices, rate ->
+            if (rate == null) {
+                emptyMap()
+            } else {
+                usdPrices.mapValues { (_, price) ->
+                    price.copy(currencyCode = currencyCode, value = price.value * rate)
+                }
+            }
+        }.distinctUntilChanged()
+    }
+
     fun refreshCoinPrices(currencyCode: String) {
-        NgnRateManager.ensureFresh()
+        if (!currencyCode.equals("USD", ignoreCase = true)) {
+            NgnRateManager.ensureFresh(force = true)
+        }
         marketKit.refreshCoinPrices(marketCurrency(currencyCode))
         unlistedTokenPriceManager?.refresh()
     }
 
     fun coinPrice(coinUid: String, currencyCode: String): CoinPrice? {
-        if (coinUid.isCustomCoin) {
+        if (NgnRateManager.handles(currencyCode)) {
             NgnRateManager.ensureFresh()
+        }
+        if (coinUid.isCustomCoin) {
             return unlistedTokenPriceManager?.getCachedCoinPrice(coinUid, currencyCode)
         }
-        NgnRateManager.ensureFresh()
         return marketKit.coinPrice(coinUid, marketCurrency(currencyCode))
-            ?.toDisplayCurrency(currencyCode)
+            ?.toDisplayCurrencyOrNull(currencyCode)
     }
 
     fun coinPriceMap(coinUids: List<String>, currencyCode: String): Map<String, CoinPrice> {
         val (customCoinUids, coinUidsNoCustom) = coinUids.partition { it.isCustomCoin }
-        NgnRateManager.ensureFresh()
+        if (NgnRateManager.handles(currencyCode)) {
+            NgnRateManager.ensureFresh()
+        }
+        val ngnRate = NgnRateManager.currentRate
         val cataloguePrices = if (coinUidsNoCustom.isEmpty()) {
             emptyMap()
         } else {
-            marketKit.coinPriceMap(coinUidsNoCustom, marketCurrency(currencyCode))
-                .mapValues { it.value.toDisplayCurrency(currencyCode) }
+            buildMap {
+                marketKit.coinPriceMap(coinUidsNoCustom, marketCurrency(currencyCode))
+                    .forEach { (uid, price) ->
+                        price.toDisplayCurrencyOrNull(currencyCode, ngnRate)?.let { put(uid, it) }
+                    }
+            }
         }
         val customManager = unlistedTokenPriceManager
         val customPrices = if (customCoinUids.isEmpty() || customManager == null) {
@@ -197,40 +235,48 @@ class MarketKitWrapper(
     }
 
     fun coinPriceObservable(tag: String, coinUid: String, currencyCode: String): Flow<CoinPrice> {
-        if (coinUid.isCustomCoin) {
+        if (NgnRateManager.handles(currencyCode)) {
             NgnRateManager.ensureFresh()
+        }
+        if (coinUid.isCustomCoin) {
             return unlistedTokenPriceManager?.coinPriceFlow(coinUid, currencyCode) ?: neverFlow()
         }
-        NgnRateManager.ensureFresh()
-        return marketKit.coinPriceObservable(tag, coinUid, marketCurrency(currencyCode))
-            .map { it.toDisplayCurrency(currencyCode) }
+        val sourceCurrency = marketCurrency(currencyCode)
+        if (!NgnRateManager.handles(currencyCode)) {
+            return marketKit.coinPriceObservable(tag, coinUid, sourceCurrency)
+        }
+        val usdFlow = marketKit.coinPriceObservable(tag, coinUid, sourceCurrency)
+            .onStart {
+                marketKit.coinPrice(coinUid, sourceCurrency)?.let { emit(it) }
+            }
+        return combine(usdFlow, NgnRateManager.rateFlow) { price, rate ->
+            price.toDisplayCurrencyOrNull(currencyCode, rate)
+        }.filterNotNull().distinctUntilChanged()
     }
 
     fun coinPriceMapObservable(tag: String, coinUids: List<String>, currencyCode: String): Flow<Map<String, CoinPrice>> {
         val (customCoinUids, coinUidsNoCustom) = coinUids.partition { it.isCustomCoin }
         val customManager = unlistedTokenPriceManager
-        NgnRateManager.ensureFresh()
+        if (NgnRateManager.handles(currencyCode)) {
+            NgnRateManager.ensureFresh()
+        }
         return when {
             coinUidsNoCustom.isEmpty() && customCoinUids.isEmpty() -> neverFlow()
             customCoinUids.isEmpty() || customManager == null -> {
                 if (coinUidsNoCustom.isEmpty()) {
                     neverFlow()
                 } else {
-                    marketKit.coinPriceMapObservable(tag, coinUidsNoCustom, marketCurrency(currencyCode))
-                        .map { prices -> prices.mapValues { it.value.toDisplayCurrency(currencyCode) } }
+                    cataloguePriceMapFlow(tag, coinUidsNoCustom, currencyCode)
                 }
             }
             coinUidsNoCustom.isEmpty() -> {
                 customManager.coinPriceMapFlow(customCoinUids, currencyCode)
             }
             else -> {
-                val initialCatalogue = marketKit.coinPriceMap(coinUidsNoCustom, marketCurrency(currencyCode))
-                    .mapValues { it.value.toDisplayCurrency(currencyCode) }
-                val catalogueFlow = marketKit.coinPriceMapObservable(tag, coinUidsNoCustom, marketCurrency(currencyCode))
-                    .map { prices -> prices.mapValues { it.value.toDisplayCurrency(currencyCode) } }
-                    .onStart { emit(initialCatalogue) }
-                val customFlow = customManager.coinPriceMapFlow(customCoinUids, currencyCode)
-                combine(catalogueFlow, customFlow) { catalogue, custom ->
+                combine(
+                    cataloguePriceMapFlow(tag, coinUidsNoCustom, currencyCode),
+                    customManager.coinPriceMapFlow(customCoinUids, currencyCode),
+                ) { catalogue, custom ->
                     catalogue + custom
                 }
             }

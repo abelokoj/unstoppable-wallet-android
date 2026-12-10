@@ -42,6 +42,7 @@ import io.horizontalsystems.walletkit.core.managers.LanguageManager
 import io.horizontalsystems.walletkit.core.managers.LocalStorageManager
 import io.horizontalsystems.walletkit.core.managers.MarketFavoritesManager
 import io.horizontalsystems.walletkit.core.managers.MarketKitWrapper
+import io.horizontalsystems.walletkit.core.managers.NgnRateManager
 import io.horizontalsystems.walletkit.core.managers.MigrationManager
 import io.horizontalsystems.walletkit.core.managers.MoneroNodeManager
 import io.horizontalsystems.walletkit.core.managers.NetworkManager
@@ -283,6 +284,7 @@ abstract class App : CoreApp(), WorkConfiguration.Provider, ImageLoaderFactory {
         backgroundManager = BackgroundManager()
 
         torKitManager = TorManager(instance, localStorage, backgroundManager)
+        NgnRateManager.init(this)
 
         marketKit = MarketKitWrapper(
             context = this,
@@ -337,6 +339,7 @@ abstract class App : CoreApp(), WorkConfiguration.Provider, ImageLoaderFactory {
             fetchOnChainDexPrice = { token, nativeUsdPrice ->
                 ChainRegistry[token.blockchainType]?.onChainTokenUsdPrice(token, nativeUsdPrice)
             },
+            observeUsdToCurrencyRate = UnlistedTokenPriceManager.defaultUsdToCurrencyRateFlow(marketKit),
         )
         marketKit.unlistedTokenPriceManager = unlistedTokenPriceManager
 
@@ -381,6 +384,18 @@ abstract class App : CoreApp(), WorkConfiguration.Provider, ImageLoaderFactory {
 
         languageManager = LanguageManager()
         currencyManager = CurrencyManager(localStorage, appConfigProvider)
+        if (!currencyManager.baseCurrency.code.equals("USD", ignoreCase = true)) {
+            NgnRateManager.ensureFresh()
+        }
+        coroutineScope.launch {
+            torKitManager.torStatusFlow.collect { status ->
+                if (status == io.horizontalsystems.walletkit.modules.settings.privacy.tor.TorStatus.Connected &&
+                    !currencyManager.baseCurrency.code.equals("USD", ignoreCase = true)
+                ) {
+                    NgnRateManager.ensureFresh(force = true)
+                }
+            }
+        }
         numberFormatter = NumberFormatter(languageManager)
 
         connectivityManager = ConnectivityManager(backgroundManager)

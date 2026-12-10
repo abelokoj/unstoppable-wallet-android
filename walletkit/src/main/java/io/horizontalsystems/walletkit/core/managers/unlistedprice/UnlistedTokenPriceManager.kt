@@ -28,7 +28,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onStart
@@ -52,6 +54,9 @@ class UnlistedTokenPriceManager(
     private val resolveNativeUsdPrice: (BlockchainType) -> BigDecimal?,
     private val resolveUsdToCurrencyRate: (String) -> BigDecimal?,
     private val fetchOnChainDexPrice: suspend (Token, BigDecimal?) -> UnlistedTokenPriceResult?,
+    private val observeUsdToCurrencyRate: (String) -> Flow<BigDecimal?> = { code ->
+        flowOf(resolveUsdToCurrencyRate(code))
+    },
     private val fetchTorProviderPrice: suspend (Proxy, UnlistedTokenPriceRoute, TokenQuery) -> UnlistedTokenPriceResult? =
         defaultTorProviderFetcher(),
     private val clock: () -> Long = { System.currentTimeMillis() },
@@ -135,30 +140,34 @@ class UnlistedTokenPriceManager(
 
     fun coinPriceFlow(coinUid: String, currencyCode: String): Flow<CoinPrice> {
         if (!isCustomCoinUid(coinUid)) return emptyFlow()
-        return pricesFlow
-            .onStart { requestPrice(coinUid) }
-            .mapNotNull { map ->
-                val result = map[coinUid] ?: return@mapNotNull null
-                toCoinPrice(coinUid, currencyCode, result)
-            }
+        val rateFlow = observeUsdToCurrencyRate(currencyCode).distinctUntilChanged()
+        return combine(
+            pricesFlow.onStart { requestPrice(coinUid) },
+            rateFlow,
+        ) { map, rate ->
+            val result = map[coinUid] ?: return@combine null
+            toCoinPrice(coinUid, currencyCode, result, rate)
+        }
+            .filterNotNull()
             .distinctUntilChanged()
     }
 
     fun coinPriceMapFlow(coinUids: List<String>, currencyCode: String): Flow<Map<String, CoinPrice>> {
         val customUids = coinUids.filter { isCustomCoinUid(it) }.distinct()
         if (customUids.isEmpty()) return emptyFlow()
-        return pricesFlow
-            .onStart { customUids.forEach { requestPrice(it) } }
-            .map { map ->
-                buildMap {
-                    for (uid in customUids) {
-                        val result = map[uid] ?: continue
-                        val coinPrice = toCoinPrice(uid, currencyCode, result) ?: continue
-                        put(uid, coinPrice)
-                    }
+        val rateFlow = observeUsdToCurrencyRate(currencyCode).distinctUntilChanged()
+        return combine(
+            pricesFlow.onStart { customUids.forEach { requestPrice(it) } },
+            rateFlow,
+        ) { map, rate ->
+            buildMap {
+                for (uid in customUids) {
+                    val result = map[uid] ?: continue
+                    val coinPrice = toCoinPrice(uid, currencyCode, result, rate) ?: continue
+                    put(uid, coinPrice)
                 }
             }
-            .distinctUntilChanged()
+        }.distinctUntilChanged()
     }
 
     fun refresh(coinUids: Collection<String> = emptyList()) {
@@ -514,8 +523,9 @@ class UnlistedTokenPriceManager(
         coinUid: String,
         currencyCode: String,
         result: UnlistedTokenPriceResult,
+        explicitRate: BigDecimal? = null,
     ): CoinPrice? {
-        val rate = try {
+        val rate = explicitRate ?: try {
             resolveUsdToCurrencyRate(currencyCode)
         } catch (_: Throwable) {
             null
@@ -567,8 +577,29 @@ class UnlistedTokenPriceManager(
                     NgnRateManager.currentRate
                 }
                 else -> {
-                    marketKit.coinPrice("tether", currencyCode)?.value
+                    NgnRateManager.ensureFresh()
+                    NgnRateManager.rateFor(currencyCode)
+                        ?: marketKit.coinPrice("tether", currencyCode)?.value
                         ?: marketKit.coinPrice("usd-coin", currencyCode)?.value
+                }
+            }
+        }
+
+        fun defaultUsdToCurrencyRateFlow(
+            marketKit: MarketKitWrapper,
+        ): (String) -> Flow<BigDecimal?> {
+            val snapshotResolver = defaultUsdToCurrencyRateResolver(marketKit)
+            return { currencyCode ->
+                when {
+                    currencyCode.equals("USD", ignoreCase = true) -> flowOf(BigDecimal.ONE)
+                    NgnRateManager.handles(currencyCode) -> {
+                        NgnRateManager.rateFlow.onStart { NgnRateManager.ensureFresh() }
+                    }
+                    else -> {
+                        NgnRateManager.rateFlowFor(currencyCode)
+                            .map { fxRate -> fxRate ?: snapshotResolver(currencyCode) }
+                            .distinctUntilChanged()
+                    }
                 }
             }
         }
