@@ -10,11 +10,13 @@ import io.horizontalsystems.walletkit.modules.settings.privacy.tor.TorStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import okhttp3.ConnectionPool
 import okhttp3.Credentials
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.math.BigInteger
+import java.net.Proxy
 import java.util.concurrent.TimeUnit
 
 internal object PancakeNetworks {
@@ -29,24 +31,44 @@ internal object PancakeNetworks {
 }
 
 internal object PancakeCrossChainNetwork {
-    private val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS).callTimeout(45, TimeUnit.SECONDS)
-        .followRedirects(false).followSslRedirects(false)
+    private fun newClient(proxy: Proxy?): OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(45, TimeUnit.SECONDS)
+        .connectionPool(ConnectionPool(5, 1, TimeUnit.MINUTES))
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .apply { if (proxy != null) proxy(proxy) }
         .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("User-Agent", "OpenSwap").build()) }
         .build()
-    private fun api(tor: Boolean): PancakeCrossChainApi = Retrofit.Builder()
+
+    private fun buildApi(proxy: Proxy?): PancakeCrossChainApi = Retrofit.Builder()
         .baseUrl("https://cross-chain.pancakeswap.com/gateway/api/")
-        .client(client.newBuilder().apply { if (tor) proxy(App.torKitManager.requirePriceHttpProxy()) }.build())
-        .addConverterFactory(GsonConverterFactory.create()).build().create(PancakeCrossChainApi::class.java)
-    private val directApi by lazy { api(false) }
+        .client(newClient(proxy))
+        .addConverterFactory(GsonConverterFactory.create())
+        .build()
+        .create(PancakeCrossChainApi::class.java)
+
+    private val directApi by lazy { buildApi(null) }
+    @Volatile private var cachedTorApi: Pair<Proxy, PancakeCrossChainApi>? = null
+
+    private fun torApi(): PancakeCrossChainApi {
+        val proxy = App.torKitManager.requirePriceHttpProxy()
+        cachedTorApi?.takeIf { it.first == proxy }?.let { return it.second }
+        return synchronized(this) {
+            cachedTorApi?.takeIf { it.first == proxy }?.second
+                ?: buildApi(proxy).also { cachedTorApi = proxy to it }
+        }
+    }
 
     suspend fun <T> request(block: suspend (PancakeCrossChainApi) -> T): T {
         val tor = App.torKitManager.isTorEnabled
         if (tor && (App.torKitManager.torStatusFlow.value != TorStatus.Connected ||
                 App.torKitManager.priceTorStatusFlow.value != TorStatus.Connected)) throw RetryableSwapError()
         val result = try {
-            block(if (tor) api(true) else directApi)
+            block(if (tor) torApi() else directApi)
         } catch (e: CancellationException) { throw e
+        } catch (e: RetryableSwapError) { throw e
         } catch (_: Exception) {
             // Network errors can contain credential-bearing custom RPC URLs. Keep them out of route logs.
             throw IllegalStateException("PancakeSwap network request failed")

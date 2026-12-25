@@ -120,8 +120,15 @@ internal data class PancakeBridgeQuote(
         require(inputToken.equals(input, true) && outputToken.equals(output, true)) { "Bridge changed the requested tokens" }
         val raw = PancakeCrossChainTransaction::uint
         require(raw(amount) == requestedAmount && requestedAmount.signum() > 0) { "Bridge changed the input amount" }
-        val bounds = requireNotNull(limits) { "Missing bridge limits" }
-        require(requestedAmount >= raw(bounds.minDeposit) && requestedAmount <= raw(bounds.maxDeposit)) { "Amount outside bridge limits" }
+        // PancakeSwap's gateway now rejects out-of-range amounts via `supported = false` and omits `limits` on valid quotes.
+        limits?.let { bounds ->
+            bounds.minDeposit?.let { min ->
+                require(requestedAmount >= raw(min)) { "Amount outside bridge limits" }
+            }
+            bounds.maxDeposit?.let { max ->
+                require(requestedAmount <= raw(max)) { "Amount outside bridge limits" }
+            }
+        }
         val data = requireNotNull(bridgeTransactionData) { "Missing bridge quote" }
         require(raw(data.outputAmount).signum() > 0)
         require(raw(data.totalRelayFee) < requestedAmount) { "Invalid bridge fee" }

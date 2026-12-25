@@ -1,0 +1,69 @@
+name: Live Swap Canary
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947 # v4
+
+      - name: Verify live cross-chain swap schemas, calldata validators, and on-chain registries
+        run: >-
+          ./gradlew :walletkit:testDebugUnitTest
+          -PopenswapLiveCanary=true
+          --tests '*LiveSwapCanaryTest'
+          --no-daemon
+
+  alert:
+    needs: canary
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      # No repository checkout or Gradle execution runs in the write-scoped notification job.
+      - name: Open, update, or close canary alert issue
+        env:
+          CANARY_RESULT: ${{ needs.canary.result }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          TITLE="[Swap Canary] Upstream cross-chain provider drift detected"
+          EXISTING=$(gh issue list --repo "$GH_REPO" --state open --search "\"$TITLE\" in:title" --json number,title --jq ".[] | select(.title == \"$TITLE\") | .number" | head -n 1 || true)
+
+          if [[ "$CANARY_RESULT" != "success" ]]; then
+            BODY=$(cat <<EOF
+          Live cross-chain swap canary failed (`$CANARY_RESULT`).
+
+          - Workflow run: $RUN_URL
+          - Scope: Read-only synthetic checks across PancakeSwap Cross-Chain (EVM source swap, direct bridge, destination swap, and Solana rail) and Relay Cross-Chain.
+
+          Inspect the failed JUnit assertion in `LiveSwapCanaryTest` to see whether an upstream gateway changed its JSON schema, router commands, or on-chain adapter whitelist.
+          EOF
+            )
+            if [[ -n "$EXISTING" ]]; then
+              gh issue comment "$EXISTING" --repo "$GH_REPO" --body "$BODY"
+            else
+              gh issue create --repo "$GH_REPO" --title "$TITLE" --body "$BODY"
+            fi
+          elif [[ -n "$EXISTING" ]]; then
+            gh issue close "$EXISTING" --repo "$GH_REPO" --comment "Live cross-chain swap canary passed on $RUN_URL. Closing alert."
+          fi

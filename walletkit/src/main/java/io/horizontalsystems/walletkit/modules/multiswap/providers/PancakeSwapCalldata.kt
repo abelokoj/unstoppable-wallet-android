@@ -25,6 +25,14 @@ internal data class PancakeSwapExpectation(
     val rawQuote: JsonObject,
 )
 
+internal data class PancakeAcrossV5Meta(
+    val orderId: String,
+    val originValidUntil: Long,
+    val outputAmount: String,
+    val minOutputAmount: String,
+    val originRefundAddress: String,
+)
+
 internal data class PancakeSwapOrder(
     val origin: Long,
     val destination: Long,
@@ -40,6 +48,7 @@ internal data class PancakeSwapOrder(
     val senderAddress: String,
     val recipientAddress: String,
     val now: Long,
+    val acrossV5: PancakeAcrossV5Meta? = null,
 )
 
 internal data class PancakeRouterCheck(val chainId: Long, val custodian: String, val router: String, val calldata: String)
@@ -50,6 +59,15 @@ internal object PancakeSwapCalldata {
     private val native = PancakeCrossChainTransaction.NATIVE
     private val addressThis = "0x" + "0".repeat(39) + "2"
     private val msgSender = "0x" + "0".repeat(39) + "1"
+    internal const val ACROSS_V5_ADAPTER = "0xcf36ea2469e30717a33361c545cf32c7690d72e0"
+    private val FORBIDDEN_ACROSS_SELECTORS = setOf(
+        "0x00000000",
+        "0x23b872dd", // IERC20.transferFrom
+        "0x095ea7b3", // IERC20.approve
+        "0x39509351", // IERC20.increaseAllowance
+        "0x2da334b5", // IBridgeAdapter.bridge
+        "0xa9059cbb", // IERC20.transfer
+    )
     private fun address(value: String) = PancakeCrossChainTransaction.address(value)
     private fun uint(value: String?) = PancakeCrossChainTransaction.uint(value)
     private fun chain(value: Long) = PancakeCrossChainTransaction.chain(value)
@@ -57,7 +75,25 @@ internal object PancakeSwapCalldata {
     private fun party(value: String) = address(value).also { require(it.removePrefix("0x").toBigInteger(16) > BigInteger.valueOf(2)) }
     private data class Command(val code: Int, val data: ByteArray)
     private class EncodedCommand(code: Int, data: ByteArray) : DynamicStruct(Uint256(code.toLong()), DynamicBytes(data))
-    private data class Validated(val source: ByteArray?, val destination: ByteArray?, val delivery: Command, val checks: List<PancakeRouterCheck>)
+    private data class ValidatedBridge(
+        val outputAmount: BigInteger,
+        val targetAdapter: String,
+        val adapterData: ByteArray,
+        val destinationRecipient: String,
+        val recipientMessage: ByteArray,
+        val checks: List<PancakeRouterCheck>,
+    )
+    private data class Validated(val source: ByteArray?, val bridge: ValidatedBridge, val checks: List<PancakeRouterCheck>)
+
+    fun parseAcrossV5Meta(response: JsonObject): PancakeAcrossV5Meta? {
+        val across = response.get("across")?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+        val orderId = across.get("orderId")?.takeIf { it.isJsonPrimitive }?.asString ?: return null
+        val originValidUntil = across.get("originValidUntil")?.takeIf { it.isJsonPrimitive }?.asLong ?: return null
+        val outputAmount = across.get("outputAmount")?.takeIf { it.isJsonPrimitive }?.asString ?: return null
+        val minOutputAmount = across.get("minOutputAmount")?.takeIf { it.isJsonPrimitive }?.asString ?: return null
+        val refund = across.get("originRefundAddress")?.takeIf { it.isJsonPrimitive }?.asString ?: return null
+        return PancakeAcrossV5Meta(orderId, originValidUntil, outputAmount, minOutputAmount, refund)
+    }
 
     fun routerChecks(order: PancakeSwapOrder, calldata: String): List<PancakeRouterCheck> = validate(order, calldata).checks
 
@@ -65,18 +101,19 @@ internal object PancakeSwapCalldata {
         val validated = validate(order, calldata)
         require(verifiedChecks.toSet() == validated.checks.toSet()) { "PancakeSwap router registry was not verified" }
         val o = order
-        val dst = chain(o.destination)
-        val delivery = buildList {
-            validated.destination?.let { add(EncodedCommand(0, it)) }
-            add(EncodedCommand(validated.delivery.code, validated.delivery.data))
-        }
-        val message = encode(DynamicArray(EncodedCommand::class.java, delivery), Address(party(o.recipientAddress)))
-        val data = o.bridgeData
-        val across = encode(Address(address(requireNotNull(data.exclusiveRelayer))), Uint256(requireNotNull(data.exclusivityDeadline)),
-            Uint256(requireNotNull(data.quoteTimestamp)), Uint256(requireNotNull(data.fillDeadline)))
-        val bridge = DynamicStruct(bytes32(o.bridgeInput), bytes32(wrapped(o.destination, o.bridgeOutput)),
-            Uint256(o.bridgeAmount), Uint256(uint(data.outputAmount)), Address(party(o.senderAddress)), Address(chain(o.origin).adapter),
-            DynamicBytes(across), Uint256(o.destination), bytes32(dst.adapter), DynamicBytes(message))
+        val b = validated.bridge
+        val bridge = DynamicStruct(
+            bytes32(o.bridgeInput),
+            bytes32(wrapped(o.destination, o.bridgeOutput)),
+            Uint256(o.bridgeAmount),
+            Uint256(b.outputAmount),
+            Address(party(o.senderAddress)),
+            Address(b.targetAdapter),
+            DynamicBytes(b.adapterData),
+            Uint256(o.destination),
+            bytes32(b.destinationRecipient),
+            DynamicBytes(b.recipientMessage),
+        )
         val commands = buildList {
             validated.source?.let { add(EncodedCommand(0, it)) }
             add(EncodedCommand(1, encode(bridge)))
@@ -115,22 +152,192 @@ internal object PancakeSwapCalldata {
         val bridge = Abi(commands[expectedCodes.lastIndex].data)
         val b = bridge.offset(0, 0)
         require(bridge.address(b) == address(o.bridgeInput) && bridge.address(b + 32) == wrapped(o.destination, o.bridgeOutput))
-        require(bridge.word(b + 64) == o.bridgeAmount && bridge.word(b + 96) == uint(o.bridgeData.outputAmount))
-        require(bridge.address(b + 128) == party(o.senderAddress) && bridge.address(b + 160) == address(chain(o.origin).adapter))
-        require(bridge.word(b + 224) == BigInteger.valueOf(o.destination) && bridge.address(b + 256) == address(chain(o.destination).adapter))
+        require(bridge.word(b + 64) == o.bridgeAmount)
+        require(bridge.address(b + 128) == party(o.senderAddress))
+        require(bridge.word(b + 224) == BigInteger.valueOf(o.destination))
+        val targetAdapter = bridge.address(b + 160)
+        val validatedBridge = if (targetAdapter == address(chain(o.origin).adapter)) {
+            validateAcrossV3Bridge(o, bridge, b, targetAdapter)
+        } else {
+            validateAcrossV5Bridge(o, bridge, b, targetAdapter)
+        }
+        return Validated(
+            source = sourceData?.first,
+            bridge = validatedBridge,
+            checks = listOfNotNull(sourceData?.second) + validatedBridge.checks,
+        )
+    }
+
+    private fun validateAcrossV3Bridge(
+        o: PancakeSwapOrder,
+        bridge: Abi,
+        b: Int,
+        targetAdapter: String,
+    ): ValidatedBridge {
+        val quotedOut = uint(o.bridgeData.outputAmount)
+        require(bridge.word(b + 96) == quotedOut)
+        val dstAdapter = address(chain(o.destination).adapter)
+        require(bridge.address(b + 256) == dstAdapter)
         val across = Abi(bridge.bytesField(b, 6))
         require(across.data.size == 128 && across.address(0) == address(requireNotNull(o.bridgeData.exclusiveRelayer)))
         require(across.word(32) == BigInteger.valueOf(requireNotNull(o.bridgeData.exclusivityDeadline)))
         require(across.word(64) == BigInteger.valueOf(requireNotNull(o.bridgeData.quoteTimestamp)))
         require(across.word(96) == BigInteger.valueOf(requireNotNull(o.bridgeData.fillDeadline)))
-        val message = Abi(bridge.bytesField(b, 9))
+        val (encodedMessage, dstChecks) = validateDestinationMessage(o, bridge.bytesField(b, 9), chain(o.destination).adapter)
+        val encodedAcross = encode(
+            Address(address(requireNotNull(o.bridgeData.exclusiveRelayer))),
+            Uint256(requireNotNull(o.bridgeData.exclusivityDeadline)),
+            Uint256(requireNotNull(o.bridgeData.quoteTimestamp)),
+            Uint256(requireNotNull(o.bridgeData.fillDeadline)),
+        )
+        return ValidatedBridge(
+            outputAmount = quotedOut,
+            targetAdapter = targetAdapter,
+            adapterData = encodedAcross,
+            destinationRecipient = dstAdapter,
+            recipientMessage = encodedMessage,
+            checks = dstChecks,
+        )
+    }
+
+    private fun validateAcrossV5Bridge(
+        o: PancakeSwapOrder,
+        bridge: Abi,
+        b: Int,
+        targetAdapter: String,
+    ): ValidatedBridge {
+        val originSender = address(chain(o.origin).sender)
+        val destinationSender = address(chain(o.destination).sender)
+        val userSender = party(o.senderAddress)
+        val userRecipient = party(o.recipientAddress)
+        party(targetAdapter)
+        require(targetAdapter != originSender && targetAdapter != userSender && targetAdapter != userRecipient) {
+            "Invalid Across V5 bridge adapter"
+        }
+
+        val quotedMinBridgeOut = uint(o.bridgeData.outputAmount)
+        val bridgeOutputAmount = bridge.word(b + 96)
+        require(bridgeOutputAmount >= quotedMinBridgeOut) { "Bridge output below quoted minimum" }
+
+        o.acrossV5?.let { meta ->
+            require(address(meta.originRefundAddress) == userSender) { "Across V5 refund address changed" }
+            val metaMinOut = uint(meta.minOutputAmount)
+            val metaExpectedOut = uint(meta.outputAmount)
+            require(metaMinOut >= quotedMinBridgeOut && metaExpectedOut >= metaMinOut) { "Across V5 output below quoted floor" }
+            require(bridgeOutputAmount == metaExpectedOut) { "Across V5 bridge output mismatch" }
+        }
+
+        val dstRecipient = bridge.address(b + 256)
+        val rawRecipientMessage = bridge.bytesField(b, 9)
+        val (rebuiltMessage, dstChecks) = if (rawRecipientMessage.isEmpty()) {
+            require(dstRecipient == userRecipient) {
+                "Direct Across V5 delivery must pay the recipient directly"
+            }
+            byteArrayOf() to emptyList()
+        } else {
+            party(dstRecipient)
+            require(dstRecipient != destinationSender && dstRecipient != userRecipient && dstRecipient != userSender) {
+                "Unexpected Across V5 destination adapter"
+            }
+            val (msg, swapChecks) = validateDestinationMessage(o, rawRecipientMessage, dstRecipient, allowMsgSender = false)
+            val dstAdapterWhitelistCall = FunctionEncoder.encode(
+                Function("isBridgeAdapterWhitelisted", listOf(Address(dstRecipient)), emptyList())
+            )
+            val dstAdapterCheck = PancakeRouterCheck(o.destination, destinationSender, dstRecipient, dstAdapterWhitelistCall)
+            msg to (listOf(dstAdapterCheck) + swapChecks)
+        }
+
+        // Decode and strictly validate AcrossAdapter.AcrossV5Data(address spender, address target, bytes callData, bytes32 acrossOrderId, uint256 deadline)
+        val v5Abi = Abi(bridge.bytesField(b, 6))
+        val v5Start = v5Abi.offset(0, 0)
+        val spender = party(v5Abi.address(v5Start))
+        val callTarget = party(v5Abi.address(v5Start + 32))
+        require(spender != targetAdapter && spender != originSender && spender != userSender && spender != userRecipient) {
+            "Invalid Across V5 spender"
+        }
+        require(callTarget != targetAdapter && callTarget != originSender && callTarget != userSender && callTarget != userRecipient) {
+            "Invalid Across V5 target"
+        }
+
+        val storeCall = v5Abi.bytesField(v5Start, 2)
+        require(storeCall.size >= 4) { "Invalid Across V5 deposit call" }
+        val selectorBytes = storeCall.copyOfRange(0, 4)
+        val selectorHex = "0x" + Numeric.toHexStringNoPrefix(selectorBytes).lowercase()
+        require(selectorHex !in FORBIDDEN_ACROSS_SELECTORS) { "Forbidden Across V5 call selector" }
+
+        val orderIdBytes = v5Abi.bytes32(v5Start + 96)
+        require(!orderIdBytes.all { it == 0.toByte() }) { "Missing Across V5 orderId" }
+        val orderIdHex = "0x" + Numeric.toHexStringNoPrefix(orderIdBytes).lowercase()
+        o.acrossV5?.let { meta ->
+            require(meta.orderId.equals(orderIdHex, true)) { "Across V5 orderId mismatch" }
+        }
+
+        val deadline = v5Abi.word(v5Start + 128)
+        require(deadline >= BigInteger.valueOf(o.now + 30) && deadline <= BigInteger.valueOf(o.now + 21600)) {
+            "Invalid Across V5 origin deadline"
+        }
+        o.acrossV5?.let { meta ->
+            require(deadline == BigInteger.valueOf(meta.originValidUntil)) { "Across V5 deadline mismatch" }
+        }
+
+        // Standard Across V5 escrow prefunded-store (0x1e04ce08): verify witness == acrossOrderId, token == wrapped(origin, bridgeInput), amount == bridgeAmount
+        if (selectorHex == "0x1e04ce08") {
+            require(storeCall.size == 100) { "Unexpected Across V5 escrow calldata length" }
+            val storeArgs = Abi(storeCall.copyOfRange(4, storeCall.size))
+            require(storeArgs.bytes32(0).contentEquals(orderIdBytes)) { "Across V5 escrow witness mismatch" }
+            require(storeArgs.address(32) == wrapped(o.origin, o.bridgeInput)) { "Across V5 escrow token mismatch" }
+            require(storeArgs.word(64) == o.bridgeAmount) { "Across V5 escrow amount mismatch" }
+        }
+
+        val rebuiltV5 = encode(
+            DynamicStruct(
+                Address(spender),
+                Address(callTarget),
+                DynamicBytes(storeCall),
+                Bytes32(orderIdBytes),
+                Uint256(deadline),
+            )
+        )
+
+        val adapterWhitelistCall = FunctionEncoder.encode(
+            Function("isBridgeAdapterWhitelisted", listOf(Address(targetAdapter)), emptyList())
+        )
+        val spenderWhitelistCall = FunctionEncoder.encode(
+            Function("isAcrossSpenderWhitelisted", listOf(Address(spender)), emptyList())
+        )
+        val callWhitelistCall = FunctionEncoder.encode(
+            Function("isAcrossCallWhitelisted", listOf(Address(callTarget), Bytes4(selectorBytes)), emptyList())
+        )
+        val v5Checks = listOf(
+            PancakeRouterCheck(o.origin, originSender, targetAdapter, adapterWhitelistCall),
+            PancakeRouterCheck(o.origin, targetAdapter, spender, spenderWhitelistCall),
+            PancakeRouterCheck(o.origin, targetAdapter, callTarget, callWhitelistCall),
+        )
+
+        return ValidatedBridge(
+            outputAmount = bridgeOutputAmount,
+            targetAdapter = targetAdapter,
+            adapterData = rebuiltV5,
+            destinationRecipient = dstRecipient,
+            recipientMessage = rebuiltMessage,
+            checks = v5Checks + dstChecks,
+        )
+    }
+
+    private fun validateDestinationMessage(
+        o: PancakeSwapOrder,
+        rawMessage: ByteArray,
+        custodian: String,
+        allowMsgSender: Boolean = true,
+    ): Pair<ByteArray, List<PancakeRouterCheck>> {
+        val message = Abi(rawMessage)
         require(message.address(32) == party(o.recipientAddress)) { "Bridge fallback receiver changed" }
         val destination = message.commands(message.offset(0, 0))
         val swapOffset = if (o.destinationSwap != null) 1 else 0
         require(destination.size >= swapOffset + 1)
         val destinationData = o.destinationSwap?.let {
             require(destination[0].code == 0)
-            swap(destination[0].data, it, chain(o.destination).adapter, requireNotNull(o.bridgeData.fillDeadline))
+            swap(destination[0].data, it, custodian, requireNotNull(o.bridgeData.fillDeadline), allowMsgSender)
         }
         val delivery = destination[swapOffset]
         val minimum = o.destinationSwap?.minimumOut ?: uint(o.bridgeData.outputAmount)
@@ -142,8 +349,12 @@ internal object PancakeSwapCalldata {
         require(validDelivery) { "Bridge delivery changed the token, receiver or minimum output" }
         require(destination.drop(swapOffset + 1).all { safeSweep(it, o.recipientAddress,
             setOf(output, address(o.bridgeOutput), native), zero) }) { "Unexpected destination payment" }
-        return Validated(sourceData?.first, destinationData?.first, delivery,
-            listOfNotNull(sourceData?.second, destinationData?.second))
+        val encodedDelivery = buildList {
+            destinationData?.first?.let { add(EncodedCommand(0, it)) }
+            add(EncodedCommand(delivery.code, delivery.data))
+        }
+        val rebuilt = encode(DynamicArray(EncodedCommand::class.java, encodedDelivery), Address(party(o.recipientAddress)))
+        return rebuilt to listOfNotNull(destinationData?.second)
     }
 
     private fun safeSweep(command: Command, recipient: String, tokens: Set<String>, minimum: BigInteger): Boolean {
@@ -152,7 +363,13 @@ internal object PancakeSwapCalldata {
         return a.data.size == 96 && a.address(0) in tokens && a.address(32) == party(recipient) && a.word(64) == minimum
     }
 
-    private fun swap(data: ByteArray, expected: PancakeSwapExpectation, custodian: String, deadline: Long): Pair<ByteArray, PancakeRouterCheck> {
+    private fun swap(
+        data: ByteArray,
+        expected: PancakeSwapExpectation,
+        custodian: String,
+        deadline: Long,
+        allowMsgSender: Boolean = true,
+    ): Pair<ByteArray, PancakeRouterCheck> {
         val a = Abi(data)
         val start = a.offset(0, 0)
         require(a.address(start) == address(expected.inputToken)) { "Swap changed its input token" }
@@ -165,7 +382,7 @@ internal object PancakeSwapCalldata {
         val routerAbi = Abi(input.copyOfRange(4, input.size))
         val codes = routerAbi.bytesField(0, 0)
         val args = routerAbi.bytesArray(routerAbi.offset(0, 1))
-        RouterValidator(expected, custodian, router).validate(codes, args)
+        RouterValidator(expected, custodian, router, allowMsgSender).validate(codes, args)
         val normalized = FunctionEncoder.encode(Function("execute", listOf(DynamicBytes(codes),
             DynamicArray(DynamicBytes::class.java, args.map(::DynamicBytes)), Uint256(deadline)), emptyList()))
         // Exact prefunding leaves any positive bridge surplus in the adapter for its automatic owner sweep.
@@ -188,6 +405,10 @@ internal object PancakeSwapCalldata {
         fun word(at: Int): BigInteger {
             require(at >= 0 && at <= data.size - 32) { "Invalid ABI word" }
             return BigInteger(1, data.copyOfRange(at, at + 32))
+        }
+        fun bytes32(at: Int): ByteArray {
+            require(at >= 0 && at <= data.size - 32) { "Invalid ABI bytes32" }
+            return data.copyOfRange(at, at + 32)
         }
         fun int(at: Int): Int = word(at).also { require(it.bitLength() < 31) }.toInt()
         fun address(at: Int): String {
@@ -229,7 +450,12 @@ internal object PancakeSwapCalldata {
         }
     }
 
-    private class RouterValidator(private val expected: PancakeSwapExpectation, custodian: String, router: String) {
+    private class RouterValidator(
+        private val expected: PancakeSwapExpectation,
+        custodian: String,
+        router: String,
+        private val allowMsgSender: Boolean = true,
+    ) {
         private val receiver = address(custodian)
         private val router = address(router)
         private val routes = expected.rawQuote.getAsJsonArray("routes").map { it.asJsonObject }
@@ -303,7 +529,12 @@ internal object PancakeSwapCalldata {
 
         private fun safeRecipient(recipient: String) {
             // A mixed route can send an intermediate output straight to its quoted V2 pair.
-            require(recipient in setOf(receiver, router, addressThis, msgSender) || recipient in v2Pairs) { "Unexpected swap payment recipient" }
+            val allowed = if (allowMsgSender) {
+                setOf(receiver, router, addressThis, msgSender)
+            } else {
+                setOf(receiver, router, addressThis)
+            }
+            require(recipient in allowed || recipient in v2Pairs) { "Unexpected swap payment recipient" }
         }
         private fun same(a: String, b: String) = wrapped(expected.chainId, a) == wrapped(expected.chainId, b)
         private fun type(pool: JsonObject) = pool["type"].asString.lowercase().let { if (it == "stable") "stableswap" else it }

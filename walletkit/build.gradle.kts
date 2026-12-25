@@ -215,6 +215,11 @@ tasks.withType<Test>().configureEach {
         "updateParityFixture",
         providers.gradleProperty("updateParityFixture").getOrElse("false")
     )
+    val liveCanary = providers.gradleProperty("openswapLiveCanary").getOrElse("false")
+    systemProperty("openswapLiveCanary", liveCanary)
+    if (liveCanary == "true") {
+        outputs.upToDateWhen { false }
+    }
 }
 
 configurations.all {

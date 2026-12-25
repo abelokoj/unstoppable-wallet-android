@@ -17,11 +17,18 @@ import io.horizontalsystems.walletkit.modules.settings.privacy.tor.TorStatus
 import io.horizontalsystems.marketkit.models.BlockchainType
 import io.horizontalsystems.marketkit.models.Token
 import io.horizontalsystems.marketkit.models.TokenType
+import kotlinx.coroutines.CancellationException
+import okhttp3.ConnectionPool
+import okhttp3.OkHttpClient
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Query
 import java.math.BigDecimal
+import java.net.Proxy
+import java.util.concurrent.TimeUnit
 
 /**
  * Direct Relay v2 integration. Relay builds the deposit transaction without requiring an API key;
@@ -37,24 +44,69 @@ object RelayProvider : IMultiSwapProvider {
     override val riskLevel = RiskLevel.GOOD
 
     private const val nativeCurrency = RelayDepositTransaction.NATIVE
+    // Use a synthetic address during indicative quote comparison so browsing swaps never leaks the user's wallet address.
+    private const val dummyEvm = "0x1111111111111111111111111111111111111111"
 
-    private val directApi = APIClient
-        .retrofit("https://api.relay.link", 60)
-        .create(RelayApi::class.java)
-
-    private val api: RelayApi
-        get() {
-            if (!App.torKitManager.isTorEnabled) return directApi
-            if (App.torKitManager.torStatusFlow.value != TorStatus.Connected ||
-                App.torKitManager.priceTorStatusFlow.value != TorStatus.Connected
-            ) {
-                throw RetryableSwapError()
+    private fun buildApi(proxy: Proxy?): RelayApi {
+        val client = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
+            .callTimeout(60, TimeUnit.SECONDS)
+            .connectionPool(ConnectionPool(5, 1, TimeUnit.MINUTES))
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .apply { if (proxy != null) proxy(proxy) }
+            .addInterceptor { chain ->
+                chain.proceed(chain.request().newBuilder().header("User-Agent", "OpenSwap").build())
             }
-            // Route through Tor's HTTP tunnel port so DNS resolves remotely inside Tor, and never
-            // retain a client bound to a previous Tor port across restarts.
-            return APIClient.retrofit("https://api.relay.link", 60, App.torKitManager.requirePriceHttpProxy())
-                .create(RelayApi::class.java)
+            .build()
+        return Retrofit.Builder()
+            .baseUrl("https://api.relay.link")
+            .client(client)
+            .addConverterFactory(GsonConverterFactory.create(APIClient.gson))
+            .build()
+            .create(RelayApi::class.java)
+    }
+
+    private val directApi by lazy { buildApi(null) }
+    @Volatile private var cachedTorApi: Pair<Proxy, RelayApi>? = null
+
+    private fun torApi(): RelayApi {
+        val proxy = App.torKitManager.requirePriceHttpProxy()
+        cachedTorApi?.takeIf { it.first == proxy }?.let { return it.second }
+        return synchronized(this) {
+            cachedTorApi?.takeIf { it.first == proxy }?.second
+                ?: buildApi(proxy).also { cachedTorApi = proxy to it }
         }
+    }
+
+    private suspend fun <T> request(block: suspend (RelayApi) -> T): T {
+        val tor = App.torKitManager.isTorEnabled
+        if (tor && (App.torKitManager.torStatusFlow.value != TorStatus.Connected ||
+                App.torKitManager.priceTorStatusFlow.value != TorStatus.Connected)
+        ) {
+            throw RetryableSwapError()
+        }
+        val result = try {
+            // Route through Tor's HTTP tunnel port so DNS resolves remotely inside Tor, with an
+            // isolated ConnectionPool that rotates automatically if Tor restarts on a new port.
+            block(if (tor) torApi() else directApi)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RetryableSwapError) {
+            throw e
+        } catch (e: IllegalArgumentException) {
+            throw e
+        } catch (_: Exception) {
+            throw IllegalStateException("Relay network request failed")
+        }
+        check(
+            tor == App.torKitManager.isTorEnabled &&
+                (!tor || (App.torKitManager.torStatusFlow.value == TorStatus.Connected &&
+                    App.torKitManager.priceTorStatusFlow.value == TorStatus.Connected))
+        )
+        return result
+    }
 
     private val chainIds = mapOf(
         BlockchainType.Ethereum to 1L,
@@ -88,17 +140,15 @@ object RelayProvider : IMultiSwapProvider {
         tokenOut: Token,
         amountIn: BigDecimal,
     ): SwapQuote {
-        val sender = SwapHelper.getSendingAddressForToken(tokenIn)
-            ?: throw IllegalStateException("Relay requires a source address")
         val response = quote(
             tokenIn,
             tokenOut,
             amountIn,
-            sender,
-            recipient = null,
+            sender = dummyEvm,
+            recipient = dummyEvm,
             slippage = IMultiSwapProvider.DEFAULT_SLIPPAGE,
         )
-        val deposit = response.validatedDepositTransaction(tokenIn, amountIn, sender)
+        val deposit = response.validatedDepositTransaction(tokenIn, amountIn, dummyEvm)
 
         val actionRequired: ISwapProviderAction? = if (tokenIn.type is TokenType.Eip20) {
             val plugin = ChainRegistry[tokenIn.blockchainType]
@@ -160,7 +210,7 @@ object RelayProvider : IMultiSwapProvider {
         )
     }
 
-    suspend fun status(requestId: String): RelayApi.StatusResponse = api.status(requestId)
+    suspend fun status(requestId: String): RelayApi.StatusResponse = request { it.status(requestId) }
 
     private suspend fun quote(
         tokenIn: Token,
@@ -183,7 +233,7 @@ object RelayProvider : IMultiSwapProvider {
             explicitDeposit = true,
             usePermit = false,
         )
-        val response = api.quote(request)
+        val response = request { it.quote(request) }
         RelayQuoteValidation.validate(response, request, tokenIn.decimals, tokenOut.decimals)
         return response
     }

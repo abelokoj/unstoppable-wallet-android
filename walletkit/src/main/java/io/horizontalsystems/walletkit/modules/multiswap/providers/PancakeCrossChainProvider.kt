@@ -115,36 +115,34 @@ object PancakeCrossChainProvider : IMultiSwapProvider {
             is EvmPlan -> {
                 val quoted = plan.value
                 spender = PancakeCrossChainTransaction.chain(origin).sender
-                if (quoted.source == null && quoted.destination == null) {
-                    sendData = SendTransactionData.Evm(PancakeCrossChainTransaction.build(origin, destination,
-                        tokenIn.currency!!, tokenOut.currency!!, amount, quoted.bridge.bridgeTransactionData!!, sender, receiver), null)
-                } else {
-                    val commands = JsonArray()
-                    quoted.source?.let { commands.add(swapCommand(it, quoted.slippageBps, plan.rpcs)) }
-                    commands.add(bridgeCommand(origin, destination, quoted.bridgeInput, quoted.bridgeOutput, quoted.bridgeAmount, quoted.bridge, sender))
-                    quoted.destination?.let { commands.add(swapCommand(it, quoted.slippageBps, plan.rpcs)) }
-                    val response = PancakeCrossChainNetwork.request { api -> api.calldata(JsonObject().apply {
-                        addProperty("inputToken", tokenIn.currency); addProperty("outputToken", tokenOut.currency)
-                        addProperty("inputAmount", amount.toString()); addProperty("originChainId", origin)
-                        addProperty("destinationChainId", destination); addProperty("recipientOnDestChain", receiver)
-                        addProperty("type", "EVM"); add("commands", commands)
-                    }) }
-                    val transaction = requireNotNull(response.getAsJsonObject("transactionData"))
-                    require(transaction.get("router")?.asString.equals(spender, true))
-                    val data = requireNotNull(transaction.get("calldata")?.asString)
-                    val order = PancakeSwapOrder(origin, destination, tokenIn.currency!!, tokenOut.currency!!, amount,
-                        quoted.bridgeInput, quoted.bridgeOutput, quoted.bridgeAmount, quoted.bridge.bridgeTransactionData!!,
-                        quoted.source?.expectation(), quoted.destination?.expectation(), sender, receiver, System.currentTimeMillis() / 1000)
-                    val checks = PancakeCrossChainTransaction.routerChecks(order, data)
-                    for (check in checks) {
-                        val result = plan.rpcs.computeIfAbsent(check.chainId) { PancakeCrossChainNetwork.Rpc(it) }
-                            .read(PancakePoolCall(check.custodian, check.calldata))
-                        require(result.matches(Regex("^0x[0-9a-fA-F]{64}$")) && result.drop(2).toBigInteger(16) == BigInteger.ONE) {
-                            "PancakeSwap router is not authorized by the bridge"
-                        }
+                val commands = JsonArray()
+                quoted.source?.let { commands.add(swapCommand(it, quoted.slippageBps, plan.rpcs)) }
+                commands.add(bridgeCommand(origin, destination, quoted.bridgeInput, quoted.bridgeOutput, quoted.bridgeAmount, quoted.bridge, sender))
+                quoted.destination?.let { commands.add(swapCommand(it, quoted.slippageBps, plan.rpcs)) }
+                val response = PancakeCrossChainNetwork.request { api -> api.calldata(JsonObject().apply {
+                    addProperty("inputToken", tokenIn.currency); addProperty("outputToken", tokenOut.currency)
+                    addProperty("inputAmount", amount.toString()); addProperty("originChainId", origin)
+                    addProperty("destinationChainId", destination); addProperty("recipientOnDestChain", receiver)
+                    addProperty("type", "EVM"); add("commands", commands)
+                }) }
+                val transaction = requireNotNull(response.getAsJsonObject("transactionData"))
+                require(transaction.get("router")?.asString.equals(spender, true))
+                val data = requireNotNull(transaction.get("calldata")?.asString)
+                val acrossV5 = PancakeSwapCalldata.parseAcrossV5Meta(response)
+                requestId = acrossV5?.orderId
+                val order = PancakeSwapOrder(origin, destination, tokenIn.currency!!, tokenOut.currency!!, amount,
+                    quoted.bridgeInput, quoted.bridgeOutput, quoted.bridgeAmount, quoted.bridge.bridgeTransactionData!!,
+                    quoted.source?.expectation(), quoted.destination?.expectation(), sender, receiver,
+                    System.currentTimeMillis() / 1000, acrossV5)
+                val checks = PancakeCrossChainTransaction.routerChecks(order, data)
+                for (check in checks) {
+                    val result = plan.rpcs.computeIfAbsent(check.chainId) { PancakeCrossChainNetwork.Rpc(it) }
+                        .read(PancakePoolCall(check.custodian, check.calldata))
+                    require(result.matches(Regex("^0x[0-9a-fA-F]{64}$")) && result.drop(2).toBigInteger(16) == BigInteger.ONE) {
+                        "PancakeSwap router or bridge adapter is not authorized on-chain"
                     }
-                    sendData = SendTransactionData.Evm(PancakeCrossChainTransaction.buildWithSwaps(order, data, checks), null)
                 }
+                sendData = SendTransactionData.Evm(PancakeCrossChainTransaction.buildWithSwaps(order, data, checks), null)
             }
             is NonEvmPlan -> {
                 val response = PancakeCrossChainNetwork.request { api -> api.calldata(JsonObject().apply {
@@ -310,9 +308,10 @@ object PancakeCrossChainProvider : IMultiSwapProvider {
         val response = PancakeCrossChainNetwork.request { it.rawStatus(PancakeNetworks.apiName(origin), hash, type) }
         val parsed = gson.fromJson(response, PancakeBridgeStatus::class.java)
         val minOutRaw = PancakeCrossChainTransaction.rawAmount(requireNotNull(record.amountOutMin).toBigDecimal(), tokenOut.decimals)
+        val expectedOrderId = if (type == "EVM") record.providerSwapId else null
         val status = parsed.validatedStatus(hash, origin, destination, input, output,
             PancakeCrossChainTransaction.rawAmount(record.amountIn.toBigDecimal(), tokenIn.decimals),
-            minOutRaw) ?: return null
+            minOutRaw, expectedOrderId) ?: return null
         return when {
             status == SwapStatus.Completed && destination != PancakeNetworks.SOLANA && parsed.outboundHash != null -> {
                 val destReceipt = PancakeCrossChainNetwork.Rpc(destination).receipt(parsed.outboundHash!!)

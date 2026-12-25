@@ -25,8 +25,8 @@ internal class PancakeNativeQuoteEngine(private val read: suspend (PancakePoolCa
             val type = raw["type"].asInt
             type in 0..4 && (type < 3 || chain == 56L &&
                 raw["fee"].asString.toBigInteger() < BigInteger.valueOf(1_000_000) &&
-                raw["hooks"]?.asString.orEmpty().ifEmpty { NATIVE }.equals(NATIVE, true) &&
-                raw["poolManager"].asString.equals(if (type == 3) CL_MANAGER else BIN_MANAGER, true))
+                raw["hooks"]?.takeUnless { it.isJsonNull }?.asString.orEmpty().ifEmpty { NATIVE }.equals(NATIVE, true) &&
+                raw["poolManager"]?.takeUnless { it.isJsonNull }?.asString.equals(if (type == 3) CL_MANAGER else BIN_MANAGER, true))
         }.map { PancakeNativePool(chain, it) }
         require(pools.isNotEmpty())
         require(PancakeNativePool.canonical(chain, input) != PancakeNativePool.canonical(chain, output))

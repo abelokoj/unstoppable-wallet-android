@@ -62,6 +62,7 @@ internal data class PancakeBridgeStatus(
     val originChainId: Long? = null,
     val destinationChainId: Long? = null,
     val transactionId: String? = null,
+    val orderId: String? = null,
     val inputToken: String? = null,
     val outputToken: String? = null,
     val inputAmount: String? = null,
@@ -90,9 +91,12 @@ internal data class PancakeBridgeStatus(
         }
 
     fun validatedStatus(hash: String, origin: Long, destination: Long, input: String, output: String,
-                        amount: BigInteger, minimumOutput: BigInteger): SwapStatus? {
+                        amount: BigInteger, minimumOutput: BigInteger, expectedOrderId: String? = null): SwapStatus? {
         require(isHash(hash, origin) && transactionId.equals(hash, origin != PancakeNetworks.SOLANA)) {
             "Bridge status changed the transaction"
+        }
+        if (expectedOrderId != null && !orderId.isNullOrBlank()) {
+            require(orderId.equals(expectedOrderId, true)) { "Bridge status changed the Across orderId" }
         }
         require(originChainId == origin && destinationChainId == destination)
         require(PancakeNonEvmQuote.sameAsset(origin, input, inputToken) && PancakeNonEvmQuote.sameAsset(destination, output, outputToken))
@@ -108,7 +112,9 @@ internal data class PancakeBridgeStatus(
         require(commands.take(bridgeIndex).all { it.command == "SWAP" && it.metadata?.chainId == origin })
         require(commands.drop(bridgeIndex + 1).all { it.command == "SWAP" && it.metadata?.chainId == destination })
         return when (status?.uppercase()) {
-            "SUCCESS" -> if (commands.all { it.status?.code?.uppercase() == "SUCCESS" } && meta.bridgeStatus == "filled" && outboundHash != null) {
+            "SUCCESS" -> if (commands.all { it.status?.code?.uppercase() == "SUCCESS" } &&
+                meta.bridgeStatus.equals("filled", ignoreCase = true) && outboundHash != null
+            ) {
                 if (PancakeCrossChainTransaction.uint(outputAmount) >= minimumOutput) SwapStatus.Completed else SwapStatus.ActionRequired
             } else null
             "PARTIAL_SUCCESS", "FAILED" -> SwapStatus.ActionRequired

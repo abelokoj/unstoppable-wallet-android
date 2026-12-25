@@ -28,10 +28,13 @@ class PancakeCrossChainTest {
 
     private fun assertEncoding(kind: String) {
         val q = quote(kind)
-        val data = q.validated(8453, 42161, q.inputToken!!, q.outputToken!!, q.amount!!.toBigInteger(),
+        val inputToken = requireNotNull(q.inputToken)
+        val outputToken = requireNotNull(q.outputToken)
+        val amountRaw = requireNotNull(q.amount).toBigInteger()
+        val data = q.validated(8453, 42161, inputToken, outputToken, amountRaw,
             q.bridgeTransactionData!!.quoteTimestamp!! + 5)
-        val built = PancakeCrossChainTransaction.build(8453, 42161, q.inputToken!!, q.outputToken!!,
-            q.amount!!.toBigInteger(), data, owner, owner)
+        val built = PancakeCrossChainTransaction.build(8453, 42161, inputToken, outputToken,
+            amountRaw, data, owner, owner)
         val reference = fixture(kind).getAsJsonObject("calldata").getAsJsonObject("transactionData")
         assertEquals(reference.get("router").asString.lowercase(), built.to.lowercase())
         // Captured API calldata includes an unused Permit2 struct. The wallet uses ordinary approve/transferFrom.
@@ -40,7 +43,7 @@ class PancakeCrossChainTest {
         val permitStart = orderStart + BigInteger(1, wire.copyOfRange(orderStart + 96, orderStart + 128)).intValueExact()
         val withoutPermit = wire.copyOfRange(0, permitStart) + ByteArray(32)
         assertArrayEquals(withoutPermit, built.input)
-        assertEquals(if (kind == "native") q.amount!!.toBigInteger() else BigInteger.ZERO, built.value)
+        assertEquals(if (kind == "native") amountRaw else BigInteger.ZERO, built.value)
     }
 
     @Test fun `rejects a quote for changed chains tokens or input amount`() {
@@ -74,6 +77,228 @@ class PancakeCrossChainTest {
         assertThrows(IllegalArgumentException::class.java) { validate(q.copy(limits = q.limits!!.copy(maxDeposit = "99999999"))) }
     }
 
+    @Test fun `accepts live gateway metadata without limits block and still rejects unsupported quotes`() {
+        val liveJson = """
+            {
+              "supported": true,
+              "amount": "50000000000000000",
+              "inputToken": "0x2170ed0880ac9a755fd29b2688956bd959f933f8",
+              "originChainId": 56,
+              "outputToken": "0x0000000000000000000000000000000000000000",
+              "destinationChainId": 1,
+              "expectedFillTimeSec": "10",
+              "isAmountTooLow": false,
+              "bridgeTransactionData": {
+                "exclusiveRelayer": "0x0000000000000000000000000000000000000000",
+                "exclusivityDeadline": 0,
+                "quoteTimestamp": 1798181765,
+                "fillDeadline": 1798184165,
+                "outputAmount": "49818966632787839",
+                "totalRelayFee": "74850564585891"
+              },
+              "across": {
+                "expectedOutputAmount": "49925149435414109",
+                "minOutputAmount": "49868835468256096",
+                "totalFee": "74850564585891",
+                "expiresAt": 1798184165
+              }
+            }
+        """.trimIndent()
+        val parsed = gson.fromJson(liveJson, PancakeBridgeQuote::class.java)
+        assertNull(parsed.limits)
+        val validated = parsed.validated(
+            origin = 56,
+            destination = 1,
+            input = "0x2170ed0880ac9a755fd29b2688956bd959f933f8",
+            output = PancakeCrossChainTransaction.NATIVE,
+            requestedAmount = BigInteger("50000000000000000"),
+            now = 1798181770L,
+        )
+        assertEquals("49818966632787839", validated.outputAmount)
+
+        val outOfBoundsJson = """{"supported":false,"reason":"Amount is outside the bridge limits"}"""
+        val outOfBounds = gson.fromJson(outOfBoundsJson, PancakeBridgeQuote::class.java)
+        assertThrows(IllegalArgumentException::class.java) {
+            outOfBounds.validated(56, 1, "0x2170ed0880ac9a755fd29b2688956bd959f933f8", PancakeCrossChainTransaction.NATIVE, BigInteger("1000"), 1798181770L)
+        }
+    }
+
+    @Test fun `validates and rebuilds Across V5 calldata and rejects tampered escrow parameters`() {
+        val orderIdHex = "0x76e02dde18b296e1c2b1e75e85554124f82f501f265088ce7a0b79ae60ea8969"
+        val escrow = "0xc3c54deb984e847949cb0400e0bada8103e1f069"
+        val baseWeth = "0x4200000000000000000000000000000000000006"
+        val arbWeth = "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+        val amount = BigInteger("50000000000000000")
+        val now = 1798182000L
+        val validUntil = now + 3600L
+
+        fun buildServerCalldata(
+            witnessHex: String = orderIdHex,
+            escrowToken: String = baseWeth,
+            escrowAmount: BigInteger = amount,
+            selectorHex: String = "0x1e04ce08",
+            adapter: String = PancakeSwapCalldata.ACROSS_V5_ADAPTER,
+            spender: String = escrow,
+            callTarget: String = escrow,
+            refund: String = owner,
+            dstRecipient: String = owner,
+            recipientMessage: ByteArray = byteArrayOf(),
+        ): String {
+            val witnessBytes = Numeric.hexStringToByteArray(witnessHex)
+            val storeArgs = org.web3j.abi.FunctionEncoder.encodeConstructor(
+                listOf(
+                    org.web3j.abi.datatypes.generated.Bytes32(witnessBytes),
+                    org.web3j.abi.datatypes.Address(escrowToken),
+                    org.web3j.abi.datatypes.generated.Uint256(escrowAmount),
+                )
+            )
+            val storeCall = Numeric.hexStringToByteArray(selectorHex) + Numeric.hexStringToByteArray(storeArgs)
+            val v5Struct = org.web3j.abi.datatypes.DynamicStruct(
+                org.web3j.abi.datatypes.Address(spender),
+                org.web3j.abi.datatypes.Address(callTarget),
+                org.web3j.abi.datatypes.DynamicBytes(storeCall),
+                org.web3j.abi.datatypes.generated.Bytes32(Numeric.hexStringToByteArray(orderIdHex)),
+                org.web3j.abi.datatypes.generated.Uint256(validUntil),
+            )
+            val v5Bytes = Numeric.hexStringToByteArray(org.web3j.abi.FunctionEncoder.encodeConstructor(listOf(v5Struct)))
+            fun b32(addr: String) = org.web3j.abi.datatypes.generated.Bytes32(ByteArray(12) + Numeric.hexStringToByteArray(addr))
+            val bridgeStruct = org.web3j.abi.datatypes.DynamicStruct(
+                b32(PancakeCrossChainTransaction.NATIVE),
+                b32(arbWeth),
+                org.web3j.abi.datatypes.generated.Uint256(amount),
+                org.web3j.abi.datatypes.generated.Uint256(BigInteger("49910781217631551")),
+                org.web3j.abi.datatypes.Address(refund),
+                org.web3j.abi.datatypes.Address(adapter),
+                org.web3j.abi.datatypes.DynamicBytes(v5Bytes),
+                org.web3j.abi.datatypes.generated.Uint256(42161L),
+                b32(dstRecipient),
+                org.web3j.abi.datatypes.DynamicBytes(recipientMessage),
+            )
+            val bridgeBytes = Numeric.hexStringToByteArray(org.web3j.abi.FunctionEncoder.encodeConstructor(listOf(bridgeStruct)))
+            class Cmd(c: Long, d: ByteArray) : org.web3j.abi.datatypes.DynamicStruct(
+                org.web3j.abi.datatypes.generated.Uint256(c),
+                org.web3j.abi.datatypes.DynamicBytes(d),
+            )
+            val orderStruct = org.web3j.abi.datatypes.DynamicStruct(
+                b32(PancakeCrossChainTransaction.NATIVE),
+                org.web3j.abi.datatypes.generated.Uint256(amount),
+                org.web3j.abi.datatypes.DynamicArray(Cmd::class.java, listOf(Cmd(1, bridgeBytes))),
+                org.web3j.abi.datatypes.DynamicBytes(byteArrayOf(1, 2, 3, 4)), // non-empty Permit2 to verify local strip
+            )
+            return org.web3j.abi.FunctionEncoder.encode(
+                org.web3j.abi.datatypes.Function("send", listOf(orderStruct), emptyList())
+            )
+        }
+
+        val bridgeData = PancakeBridgeQuote.BridgeData(
+            outputAmount = "49810000000000000",
+            totalRelayFee = "89218782368449",
+            exclusiveRelayer = PancakeCrossChainTransaction.NATIVE,
+            exclusivityDeadline = 0L,
+            quoteTimestamp = now - 2L,
+            fillDeadline = now + 2400L,
+        )
+        val meta = PancakeAcrossV5Meta(
+            orderId = orderIdHex,
+            originValidUntil = validUntil,
+            outputAmount = "49910781217631551",
+            minOutputAmount = "49872047894895220",
+            originRefundAddress = owner,
+        )
+        val order = PancakeSwapOrder(
+            origin = 8453L,
+            destination = 42161L,
+            inputToken = PancakeCrossChainTransaction.NATIVE,
+            outputToken = PancakeCrossChainTransaction.NATIVE,
+            amount = amount,
+            bridgeInput = PancakeCrossChainTransaction.NATIVE,
+            bridgeOutput = PancakeCrossChainTransaction.NATIVE,
+            bridgeAmount = amount,
+            bridgeData = bridgeData,
+            sourceSwap = null,
+            destinationSwap = null,
+            senderAddress = owner,
+            recipientAddress = owner,
+            now = now,
+            acrossV5 = meta,
+        )
+
+        val validCalldata = buildServerCalldata()
+        val checks = PancakeCrossChainTransaction.routerChecks(order, validCalldata)
+        assertEquals(3, checks.size)
+        val built = PancakeCrossChainTransaction.buildWithSwaps(order, validCalldata, checks)
+        assertEquals(amount, built.value)
+        assertTrue(built.input.size < Numeric.hexStringToByteArray(validCalldata).size) // Permit2 stripped
+
+        // Dynamic adapter rotation: a newly deployed AcrossAdapter address requires on-chain registry verification
+        val rotatedAdapter = "0x3333333333333333333333333333333333333333"
+        val rotatedCalldata = buildServerCalldata(adapter = rotatedAdapter)
+        val rotatedChecks = PancakeCrossChainTransaction.routerChecks(order, rotatedCalldata)
+        assertEquals(3, rotatedChecks.size)
+        assertEquals(rotatedAdapter, rotatedChecks[0].router)
+        assertEquals(rotatedAdapter, rotatedChecks[1].custodian)
+        assertEquals(rotatedAdapter, rotatedChecks[2].custodian)
+        // Refuses to build if on-chain checks were not verified or were verified for a different adapter
+        assertThrows(IllegalArgumentException::class.java) {
+            PancakeCrossChainTransaction.buildWithSwaps(order, rotatedCalldata, emptyList())
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            PancakeCrossChainTransaction.buildWithSwaps(order, rotatedCalldata, checks)
+        }
+        assertEquals(amount, PancakeCrossChainTransaction.buildWithSwaps(order, rotatedCalldata, rotatedChecks).value)
+
+        // Destination unwrap message emits a 4th on-chain check verifying dstAdapter on destination XChainSender
+        class DestCmd(c: Long, d: ByteArray) : org.web3j.abi.datatypes.DynamicStruct(
+            org.web3j.abi.datatypes.generated.Uint256(c),
+            org.web3j.abi.datatypes.DynamicBytes(d),
+        )
+        val unwrapPayload = Numeric.hexStringToByteArray(
+            org.web3j.abi.FunctionEncoder.encodeConstructor(
+                listOf(
+                    org.web3j.abi.datatypes.Address(owner),
+                    org.web3j.abi.datatypes.generated.Uint256(BigInteger("49810000000000000")),
+                )
+            )
+        )
+        val destMsgBytes = Numeric.hexStringToByteArray(
+            org.web3j.abi.FunctionEncoder.encodeConstructor(
+                listOf(
+                    org.web3j.abi.datatypes.DynamicArray(DestCmd::class.java, listOf(DestCmd(5L, unwrapPayload))),
+                    org.web3j.abi.datatypes.Address(owner),
+                )
+            )
+        )
+        val destAdapterCalldata = buildServerCalldata(
+            dstRecipient = rotatedAdapter,
+            recipientMessage = destMsgBytes,
+        )
+        val destChecks = PancakeCrossChainTransaction.routerChecks(order, destAdapterCalldata)
+        assertEquals(4, destChecks.size)
+        assertEquals(42161L, destChecks.last().chainId)
+        assertEquals(rotatedAdapter, destChecks.last().router)
+
+        // Reject tampered witness, wrong token, wrong amount, forbidden selector, wrong refund, self/sender adapter, or stranded direct recipient
+        val originSender = PancakeCrossChainTransaction.chain(8453L).sender
+        listOf(
+            buildServerCalldata(witnessHex = "0x" + "9".repeat(64)),
+            buildServerCalldata(escrowToken = arbWeth),
+            buildServerCalldata(escrowAmount = amount.add(BigInteger.ONE)),
+            buildServerCalldata(selectorHex = "0x095ea7b3"),
+            buildServerCalldata(refund = "0x2222222222222222222222222222222222222222"),
+            buildServerCalldata(adapter = originSender),
+            buildServerCalldata(adapter = owner),
+            buildServerCalldata(adapter = "0x" + "0".repeat(39) + "2"),
+            buildServerCalldata(spender = PancakeSwapCalldata.ACROSS_V5_ADAPTER),
+            buildServerCalldata(callTarget = originSender),
+            buildServerCalldata(dstRecipient = PancakeSwapCalldata.ACROSS_V5_ADAPTER, recipientMessage = byteArrayOf()),
+            buildServerCalldata(dstRecipient = owner, recipientMessage = destMsgBytes),
+        ).forEach { bad ->
+            assertThrows(IllegalArgumentException::class.java) {
+                PancakeCrossChainTransaction.routerChecks(order, bad)
+            }
+        }
+    }
+
     @Test fun `builder rejects reserved recipients unsupported chains and non integral input`() {
         val q = quote()
         val b = validate(q)
@@ -93,13 +318,22 @@ class PancakeCrossChainTest {
     @Test fun `status needs matching transaction chains assets and a confirmed fill`() {
         val s = status()
         assertEquals(SwapStatus.Completed, map(s))
+        val v5OrderId = "0xabdcc53fde3b7fd4ec24927e94e5c2c86a98b77d9c361364c83cef4225eaf34f"
+        val v5Status = s.copy(
+            orderId = v5OrderId,
+            data = listOf(s.data!!.single().let { it.copy(metadata = it.metadata!!.copy(bridgeStatus = "FILLED")) }),
+        )
+        assertEquals(SwapStatus.Completed, map(v5Status, v5OrderId))
+        assertThrows(IllegalArgumentException::class.java) {
+            map(v5Status, "0x" + "f".repeat(64))
+        }
         assertNull(map(s.copy(status = "NEW_UNKNOWN_STATUS")))
         for (bad in listOf(s.copy(transactionId = "0x" + "b".repeat(64)), s.copy(originChainId = 1),
             s.copy(destinationChainId = 56), s.copy(inputToken = owner), s.copy(outputToken = owner))) {
             assertThrows(IllegalArgumentException::class.java) { map(bad) }
         }
         assertNull(map(s.copy(data = emptyList())))
-        assertNull(map(s.copy(data = listOf(s.data!!.single().copy(status = PancakeBridgeStatus.CommandStatus("PENDING"))))))
+        assertNull(map(s.copy(data = listOf(s.data.single().copy(status = PancakeBridgeStatus.CommandStatus("PENDING"))))))
         assertEquals(SwapStatus.ActionRequired, map(s.copy(status = "PARTIAL_SUCCESS")))
         assertEquals(SwapStatus.ActionRequired, map(s.copy(outputAmount = "1")))
         assertEquals(SwapStatus.Swapping, map(s.copy(status = "BRIDGE_PENDING")))
@@ -114,8 +348,11 @@ class PancakeCrossChainTest {
            "depositTxHash":"0x${"a".repeat(64)}","fillTx":"0x${"c".repeat(64)}"}}]}
     """.trimIndent(), PancakeBridgeStatus::class.java)
 
-    private fun map(s: PancakeBridgeStatus) = s.validatedStatus("0x" + "a".repeat(64), 8453, 42161,
-        quote().inputToken!!, quote().outputToken!!, BigInteger("100000000"), BigInteger("99978844"))
+    private fun map(s: PancakeBridgeStatus, expectedOrderId: String? = null) = s.validatedStatus(
+        "0x" + "a".repeat(64), 8453, 42161,
+        requireNotNull(quote().inputToken), requireNotNull(quote().outputToken),
+        BigInteger("100000000"), BigInteger("99978844"), expectedOrderId
+    )
 
     @Test fun `destination receipt verification checks status and ERC20 transfer amount`() {
         val fillHash = "0x" + "c".repeat(64)
@@ -205,9 +442,10 @@ class PancakeCrossChainTest {
         val base = status()
         assertNull(base.refundHash)
         val cmd = base.data!!.single()
+        val meta = requireNotNull(cmd.metadata)
         val refunded = base.copy(
             data = listOf(cmd.copy(
-                metadata = cmd.metadata!!.copy(depositRefundTxHash = refundHash)
+                metadata = meta.copy(depositRefundTxHash = refundHash)
             ))
         )
         assertEquals(refundHash, refunded.refundHash)
@@ -215,7 +453,7 @@ class PancakeCrossChainTest {
 
         val badRefund = base.copy(
             data = listOf(cmd.copy(
-                metadata = cmd.metadata!!.copy(depositRefundTxHash = "not-a-hash")
+                metadata = meta.copy(depositRefundTxHash = "not-a-hash")
             ))
         )
         assertNull(badRefund.refundHash)
