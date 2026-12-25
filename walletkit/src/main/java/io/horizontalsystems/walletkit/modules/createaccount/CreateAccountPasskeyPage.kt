@@ -80,8 +80,8 @@ fun CreateAccountPasskeyScreen(
     val view = LocalView.current
     val scope = rememberCoroutineScope()
 
-    // Local state — disables the Create button immediately on click to prevent double-submission
-    // while the system passkey UI is open (per CLAUDE.md double-click prevention pattern).
+    // Local state: disables the Create button immediately on click to prevent double-submission
+    // while the system passkey UI is open.
     var createButtonEnabled by remember { mutableStateOf(true) }
 
     LaunchedEffect(uiState.success) {

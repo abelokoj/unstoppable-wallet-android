@@ -4,7 +4,7 @@ A self-custody, multi-chain Android wallet with decentralized swaps, cross-chain
 
 Forked from [Unstoppable Wallet](https://github.com/horizontalsystems/unstoppable-wallet-android) with source updated through upstream version 0.53.0. Open Swap is an independent personal fork and is not affiliated with or endorsed by Horizontal Systems.
 
-[Download APK](https://github.com/abelokoj/unstoppable-wallet-android/releases/latest) • [Release Notes](RELEASE_NOTES.md) • [Features](#-features) • [Security](#-security-and-privacy) • [Verify a Release](#-verify-a-release)
+[Download APK](https://github.com/abelokoj/unstoppable-wallet-android/releases/latest) | [Release Notes](https://github.com/abelokoj/unstoppable-wallet-android/releases) | [Features](#-features) | [Security](#-security-and-privacy) | [Verify a Release](#-verify-a-release)
 
 ---
 
@@ -59,7 +59,7 @@ SHA-1:   5f1d0cf868588fd989ddcf05d0996c43a8cd7bd1
 Check a downloaded APK before installing it:
 
 ```text
-apksigner verify --print-certs open-swap-v0.53.2.apk
+apksigner verify --print-certs open-swap-v0.53.7.apk
 ```
 
 Do not install the file if the SHA-256 fingerprint does not match.
@@ -72,7 +72,7 @@ Open Swap is self-custody software that handles private keys and real funds. Use
 
 PancakeSwap Cross-chain is a preview. Availability depends on liquidity and provider limits, and pool, bridge, provider and network fees may apply. The Excellent route label is not a security guarantee. Funded settlement and refund recovery have not been tested. Direct Across integration remains in development and is not a working provider in this release.
 
-NEAR device flows, funded sends and failure recovery have not been exercised in the 0.53.0 integration. Account discovery shares the derived public key with FastNEAR; configured services receive public account, contract and transaction data needed for their requests. See the [NEAR review record](docs/chain-integration/near/review.md) for the repairs and remaining checks.
+NEAR device flows, funded sends and failure recovery have not been exercised in the 0.53.0 integration. Account discovery shares the derived public key with FastNEAR; configured services receive public account, contract and transaction data needed for their requests.
 
 For fee-on-transfer tokens, set slippage above the token's own transfer tax. Quotes do not account for token taxes, so a lower tolerance can cause the swap to fail.
 
@@ -82,8 +82,6 @@ Tor protects supported network requests only while enabled and connected. Extern
 
 ## 📚 Project Information
 
-- [Release notes](RELEASE_NOTES.md) describe each published version.
-- [Changelog](CHANGELOG.md) records implementation, validation and known limitations.
-- [PancakeSwap Cross-chain details](docs/PancakeSwap-CrossChain.md) documents current route coverage and its limits.
+- [Releases and release notes](https://github.com/abelokoj/unstoppable-wallet-android/releases) list each published version and verified APK checksum.
 - [Unstoppable Wallet](https://github.com/horizontalsystems/unstoppable-wallet-android) is the upstream project.
 - [Project license](LICENSE) and [PancakeSwap routing license notices](walletkit/src/main/assets/licenses/pancake_routing_licenses.txt).
